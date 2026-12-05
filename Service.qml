@@ -149,7 +149,7 @@ Item {
   // Master brightness, 0.2..1, applied after the grid/effect contrast, like a
   // backlight: lower dims everything while the trail stays as distinct.
   property real brightness: 1
-  readonly property real contrast: 2.6
+  readonly property real contrast: 5.0
   property real glow: 0.25          // trail width
   property real glowStrength: 0.5   // halo brightness (0 = off)
   property real waves: 0
