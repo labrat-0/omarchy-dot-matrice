@@ -95,17 +95,17 @@ Item {
     onFileChanged: reload()
   }
 
-  // The pointer's recent path for the trail glow: up to eight points, newest
-  // first, each at least 10 px from the previous one, kept for trailMs.
-  readonly property int trailMs: 650
+  // The pointer's recent path for the meteor trail: up to twelve points,
+  // newest first, each at least 8 px from the previous one, kept for trailMs.
+  readonly property int trailMs: 1100
   property var trail: []
   function noteTrail(x, y, t) {
     var last = trail.length ? trail[0] : null
-    if (last && Math.abs(last.x - x) + Math.abs(last.y - y) < 10) {
+    if (last && Math.abs(last.x - x) + Math.abs(last.y - y) < 8) {
       var head = trail.slice(); head[0] = { x: x, y: y, t: t }; trail = head
       return
     }
-    trail = [{ x: x, y: y, t: t }].concat(trail).slice(0, 8)
+    trail = [{ x: x, y: y, t: t }].concat(trail).slice(0, 12)
   }
 
   // Global cursor position (logical px) from Hyprland, polled while active.
@@ -275,8 +275,11 @@ Item {
         property vector4d trail23: Qt.vector4d(tp(2).x, tp(2).y, tp(3).x, tp(3).y)
         property vector4d trail45: Qt.vector4d(tp(4).x, tp(4).y, tp(5).x, tp(5).y)
         property vector4d trail67: Qt.vector4d(tp(6).x, tp(6).y, tp(7).x, tp(7).y)
+        property vector4d trail89: Qt.vector4d(tp(8).x, tp(8).y, tp(9).x, tp(9).y)
+        property vector4d trailAB: Qt.vector4d(tp(10).x, tp(10).y, tp(11).x, tp(11).y)
         property vector4d age0123: Qt.vector4d(ta(0), ta(1), ta(2), ta(3))
         property vector4d age4567: Qt.vector4d(ta(4), ta(5), ta(6), ta(7))
+        property vector4d age89AB: Qt.vector4d(ta(8), ta(9), ta(10), ta(11))
         property real spacing: root.spacing
         property real time: 0
         property real dpr: win.modelData && win.modelData.devicePixelRatio > 0 ? win.modelData.devicePixelRatio : 1

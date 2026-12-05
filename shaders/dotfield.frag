@@ -29,31 +29,39 @@ layout(std140, binding = 0) uniform buf {
   vec4 trail23;
   vec4 trail45;
   vec4 trail67;
+  vec4 trail89;
+  vec4 trailAB;
   vec4 age0123;     // age of each trail point, 0 (now) .. 1 (gone)
   vec4 age4567;
+  vec4 age89AB;
   float spacing;    // grid pitch in logical px (5 fine, 7 normal, 10 wide)
   vec2 size;        // item size, logical px
   vec2 mouse;       // pointer position in the item, logical px, top-left origin
   vec4 tint;        // the one dot colour (monochrome)
 };
 
-// How lit a dot at s0 is by the pointer's trail: the newest points burn
-// brightest and widest, older ones fade and narrow, like a comet of dots.
-float trailAt(vec2 s0, float width) {
-  vec2 pts[8] = vec2[8](trail01.xy, trail01.zw, trail23.xy, trail23.zw,
-                        trail45.xy, trail45.zw, trail67.xy, trail67.zw);
-  float ages[8] = float[8](age0123.x, age0123.y, age0123.z, age0123.w,
-                           age4567.x, age4567.y, age4567.z, age4567.w);
+// The pointer's trail at s0, like smoke behind a meteor: x = how lit, y = how
+// old the part of the trail lighting it is. Fresh parts are tight and bright;
+// older parts spread wider and fainter, and (in main) thin out dot by dot.
+vec2 trailAt(vec2 s0, float width) {
+  vec2 pts[12] = vec2[12](trail01.xy, trail01.zw, trail23.xy, trail23.zw,
+                          trail45.xy, trail45.zw, trail67.xy, trail67.zw,
+                          trail89.xy, trail89.zw, trailAB.xy, trailAB.zw);
+  float ages[12] = float[12](age0123.x, age0123.y, age0123.z, age0123.w,
+                             age4567.x, age4567.y, age4567.z, age4567.w,
+                             age89AB.x, age89AB.y, age89AB.z, age89AB.w);
   float lit = 0.0;
-  for (int k = 0; k < 8; k++) {
+  float litAge = 1.0;
+  for (int k = 0; k < 12; k++) {
     float age = ages[k];
     if (age >= 1.0) continue;
-    float w = 1.0 - age;
-    float r = width * (1.0 - 0.45 * age);
+    float w = pow(1.0 - age, 1.3);
+    float r = width * (0.65 + 0.9 * age);
     vec2 d = s0 - pts[k];
-    lit = max(lit, w * exp(-dot(d, d) / (2.0 * r * r)));
+    float v = w * exp(-dot(d, d) / (2.0 * r * r));
+    if (v > lit) { lit = v; litAge = age; }
   }
-  return lit;
+  return vec2(lit, litAge);
 }
 
 float hash(vec2 p) {
@@ -77,6 +85,7 @@ void main() {
   bool nearMouse = mouseK > 0.001 && length(s - mouse) < pushR + 3.0 * gap;
   // Trail width: `glow` (the size slider) sets it, `glowStrength` how bright.
   float coreR = (24.0 + 140.0 * glow) * 0.34;         // logical px
+  float headR = 7.0 + 6.0 * glow;                     // the meteor's head, logical px
 
   for (int j = -3; j <= 3; j++) {
     for (int i = -3; i <= 3; i++) {
@@ -106,14 +115,21 @@ void main() {
       // dimmer, a little variation per dot) instead of a smooth round haze.
       // Lit dots also grow and run white-hot at the core, so the trail still
       // reads when the dots are already bright.
+      // Meteor: a pinpoint head at the pointer burns fully lit and near white;
+      // behind it a bright trail, broken into scan rows, that fades like smoke.
       float litScan = 0.0;
       if (glowStrength > 0.001) {
-        float lit = trailAt(s0, coreR * 1.25);
-        if (lit > 0.002) {
-          float scan = (mod(c.y, 2.0) < 1.0 ? 1.0 : 0.38) * (0.62 + 0.38 * hash(c + 17.0));
-          litScan = glowStrength * lit * scan;
-          a += (0.95 - a) * litScan;
+        vec2 tr = trailAt(s0, coreR * 1.1);
+        if (tr.x > 0.002) {
+          float scan = (mod(c.y, 2.0) < 1.0 ? 1.0 : 0.42) * (0.66 + 0.34 * hash(c + 17.0));
+          // Smoke: as the trail ages, more dots drop out, at random per dot.
+          float smoke = smoothstep(tr.y * 1.1 - 0.1, tr.y * 1.1 + 0.15, hash(c + 41.0));
+          litScan = min(1.0, glowStrength * 1.7 * tr.x * scan * mix(1.0, smoke, tr.y));
         }
+        vec2 dhd = s0 - mouse;
+        float head = mouseK * exp(-dot(dhd, dhd) / (2.0 * headR * headR));
+        litScan = max(litScan, min(1.0, head * (0.6 + 0.8 * glowStrength)));
+        a += (0.98 - a) * litScan;
       }
       // Where the pointer rests a moment, the dots around it bloom into their colour.
       if (heat > 0.001) {
@@ -130,6 +146,16 @@ void main() {
   }
 
   float alpha = clamp(best * intensity * qt_Opacity, 0.0, 1.0);
-  vec3 color = mix(tint.rgb, vec3(1.0), 0.45 * clamp(bestLit, 0.0, 1.0));
+  vec3 color = mix(tint.rgb, vec3(1.0), 0.55 * clamp(bestLit, 0.0, 1.0));
+  // Nano-glow: a tiny, intense neon halo around the head, so the pointer
+  // reads from across the room. Only while the pointer moves.
+  if (glowStrength > 0.001 && mouseK > 0.001) {
+    vec2 dg = s - mouse;
+    float g = mouseK * glowStrength * 0.65 * exp(-dot(dg, dg) / (2.0 * headR * headR * 2.2));
+    vec3 neon = mix(tint.rgb, vec3(1.0), 0.35);
+    float outA = alpha + g * (1.0 - alpha);
+    color = (color * alpha + neon * g * (1.0 - alpha)) / max(0.001, outA);
+    alpha = outA;
+  }
   fragColor = vec4(color * alpha, alpha);
 }
