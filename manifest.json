@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.labrat-0.dot-matrice",
+  "name": "Dot Matrice",
+  "version": "1.0.0",
+  "author": "mick 'labrat' donahue",
+  "license": "MIT",
+  "description": "Live dot-grid wallpaper for the Dot Matrice theme: the dots glow and part around your cursor, then settle back. Idle when the mouse is still.",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Service.qml"
+  }
+}
