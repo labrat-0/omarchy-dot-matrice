@@ -23,13 +23,38 @@ layout(std140, binding = 0) uniform buf {
   float sway;       // 0..1, how far the waves move the dots (0 = a straight grid)
   float waves;      // 0..1, how much the waves and breathing change brightness
   float heat;       // 0..1, bloom around a resting pointer (dots light up in full colour)
-  float glow;       // 0..1, size of the soft neon halo around the pointer
-  float glowStrength; // 0..1, how bright that halo is (0 = off)
+  float glow;       // 0..1, width of the pointer trail glow
+  float glowStrength; // 0..1, how bright the trail glow is (0 = off)
+  vec4 trail01;     // pointer trail, newest first: x0 y0 x1 y1 (logical px)
+  vec4 trail23;
+  vec4 trail45;
+  vec4 trail67;
+  vec4 age0123;     // age of each trail point, 0 (now) .. 1 (gone)
+  vec4 age4567;
   float spacing;    // grid pitch in logical px (5 fine, 7 normal, 10 wide)
   vec2 size;        // item size, logical px
   vec2 mouse;       // pointer position in the item, logical px, top-left origin
   vec4 tint;        // the one dot colour (monochrome)
 };
+
+// How lit a dot at s0 is by the pointer's trail: the newest points burn
+// brightest and widest, older ones fade and narrow, like a comet of dots.
+float trailAt(vec2 s0, float width) {
+  vec2 pts[8] = vec2[8](trail01.xy, trail01.zw, trail23.xy, trail23.zw,
+                        trail45.xy, trail45.zw, trail67.xy, trail67.zw);
+  float ages[8] = float[8](age0123.x, age0123.y, age0123.z, age0123.w,
+                           age4567.x, age4567.y, age4567.z, age4567.w);
+  float lit = 0.0;
+  for (int k = 0; k < 8; k++) {
+    float age = ages[k];
+    if (age >= 1.0) continue;
+    float w = 1.0 - age;
+    float r = width * (1.0 - 0.45 * age);
+    vec2 d = s0 - pts[k];
+    lit = max(lit, w * exp(-dot(d, d) / (2.0 * r * r)));
+  }
+  return lit;
+}
 
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -46,9 +71,12 @@ void main() {
   float sg = max(0.48, r * 0.6);
   float edge = min(1.0, r * r / (sg * sg) * 0.8);
   float best = 0.0;
+  float bestLit = 0.0;   // how lit by the trail the brightest dot here is
   float glowR = 110.0, pushR = 90.0, pushAmt = 14.0;
   // Near the pointer dots can be pushed up to ~3 cells, so search wider there.
   bool nearMouse = mouseK > 0.001 && length(s - mouse) < pushR + 3.0 * gap;
+  // Trail width: `glow` (the size slider) sets it, `glowStrength` how bright.
+  float coreR = (24.0 + 140.0 * glow) * 0.34;         // logical px
 
   for (int j = -3; j <= 3; j++) {
     for (int i = -3; i <= 3; i++) {
@@ -73,6 +101,20 @@ void main() {
         a += (0.42 - a) * mouseK * max(0.0, 1.0 - dd / glowR);
         if (dd < pushR && dd > 0.001) { float f = 1.0 - dd / pushR; pos += dm / dd * f * f * pushAmt * mouseK; }
       }
+      // The glow is the dots themselves: along the pointer's trail they light
+      // toward full colour, broken up like a scan line (every other row
+      // dimmer, a little variation per dot) instead of a smooth round haze.
+      // Lit dots also grow and run white-hot at the core, so the trail still
+      // reads when the dots are already bright.
+      float litScan = 0.0;
+      if (glowStrength > 0.001) {
+        float lit = trailAt(s0, coreR * 1.25);
+        if (lit > 0.002) {
+          float scan = (mod(c.y, 2.0) < 1.0 ? 1.0 : 0.38) * (0.62 + 0.38 * hash(c + 17.0));
+          litScan = glowStrength * lit * scan;
+          a += (0.95 - a) * litScan;
+        }
+      }
       // Where the pointer rests a moment, the dots around it bloom into their colour.
       if (heat > 0.001) {
         float dh = length(s0 - mouse);
@@ -81,26 +123,13 @@ void main() {
       }
 
       float px = length(s - pos) * dpr;
-      float k = exp(-px * px / (2.0 * sg * sg)) * edge;
-      best = max(best, a * k);
+      float sgl = sg * (1.0 + 0.9 * litScan);
+      float k = exp(-px * px / (2.0 * sgl * sgl)) * min(1.0, edge * (1.0 + litScan));
+      if (a * k > best) { best = a * k; bestLit = litScan; }
     }
   }
 
-  // Neon halo: a soft light in the dot colour under the pointer, present while
-  // it moves (mouseK) and, more faintly, where it rests (heat). `glow` sets its
-  // size and `glowStrength` its brightness; off at strength 0.
-  float halo = 0.0;
-  if (glowStrength > 0.001) {
-    float present = max(mouseK, heat * 0.7);
-    if (present > 0.001) {
-      float hr = 30.0 + 150.0 * glow;                 // logical px
-      float dh = length(s - mouse);
-      halo = present * (0.04 + 0.40 * glowStrength) * exp(-dh * dh / (2.0 * hr * hr));
-    }
-  }
-
-  float dots = clamp(best * intensity * qt_Opacity, 0.0, 1.0);
-  float h = clamp(halo * qt_Opacity, 0.0, 1.0);
-  float alpha = clamp(dots + h * (1.0 - dots), 0.0, 1.0);
-  fragColor = vec4(tint.rgb * alpha, alpha);
+  float alpha = clamp(best * intensity * qt_Opacity, 0.0, 1.0);
+  vec3 color = mix(tint.rgb, vec3(1.0), 0.45 * clamp(bestLit, 0.0, 1.0));
+  fragColor = vec4(color * alpha, alpha);
 }

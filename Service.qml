@@ -95,6 +95,19 @@ Item {
     onFileChanged: reload()
   }
 
+  // The pointer's recent path for the trail glow: up to eight points, newest
+  // first, each at least 10 px from the previous one, kept for trailMs.
+  readonly property int trailMs: 650
+  property var trail: []
+  function noteTrail(x, y, t) {
+    var last = trail.length ? trail[0] : null
+    if (last && Math.abs(last.x - x) + Math.abs(last.y - y) < 10) {
+      var head = trail.slice(); head[0] = { x: x, y: y, t: t }; trail = head
+      return
+    }
+    trail = [{ x: x, y: y, t: t }].concat(trail).slice(0, 8)
+  }
+
   // Global cursor position (logical px) from Hyprland, polled while active.
   property point cursor: Qt.point(-9999, -9999)
   property real lastMove: 0
@@ -113,6 +126,7 @@ Item {
           if (c.x !== root.cursor.x || c.y !== root.cursor.y) {
             root.cursor = Qt.point(c.x, c.y)
             root.lastMove = Date.now()
+            root.noteTrail(c.x, c.y, root.lastMove)
           }
         } catch (e) {}
         hypr.connected = false
@@ -134,7 +148,7 @@ Item {
   // animations are on, and they make the wallpaper redraw continuously.
   property real brightness: 2.6
   property real glow: 0.35          // halo size
-  property real glowStrength: 0.35  // halo brightness (0 = off)
+  property real glowStrength: 0.5   // halo brightness (0 = off)
   property real waves: 0
   // Grid density: fine (5 px), normal (7 px, the original), wide (10 px).
   property string density: "normal"
@@ -201,7 +215,7 @@ Item {
     target: "io.github.labrat-0.dot-matrice"
     function status(): string {
       return JSON.stringify({ themeActive: root.themeActive, background: root.backgroundPath, dotColor: root.dotColor, cursor: [root.cursor.x, root.cursor.y],
-        msSinceMove: Math.round(Date.now() - root.lastMove) })
+        msSinceMove: Math.round(Date.now() - root.lastMove), trail: root.trail.length })
     }
     function settings(): string { return root.settingsJson() }
     function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.5, 5, root.brightness); return root.settingsJson() }
@@ -234,7 +248,9 @@ Item {
       property real now: Date.now()
       readonly property bool moving: now - root.lastMove < 2000
       // Only the mouse moves the dots, so redraw only around mouse activity.
-      readonly property bool live: visible && (moving || root.wavesNow > 0.001 || field.mouseK > 0.002
+      // The trail needs frames until its last point has faded.
+      readonly property bool trailing: root.trail.length > 0 && now - root.trail[root.trail.length - 1].t < root.trailMs
+      readonly property bool live: visible && (moving || trailing || root.wavesNow > 0.001 || field.mouseK > 0.002
                                                || Math.abs(field.heat - field.heatTarget) > 0.002)
       readonly property point local: Qt.point(root.cursor.x - (modelData ? modelData.x : 0),
                                               root.cursor.y - (modelData ? modelData.y : 0))
@@ -245,6 +261,22 @@ Item {
         property real intensity: root.brightness
         property real glow: root.glow
         property real glowStrength: root.glowStrength
+        // Trail points in this screen's coordinates, and their ages (0..1).
+        function tp(i) {
+          var p = root.trail[i]
+          return p ? Qt.point(p.x - (win.modelData ? win.modelData.x : 0), p.y - (win.modelData ? win.modelData.y : 0))
+                   : Qt.point(-9999, -9999)
+        }
+        function ta(i) {
+          var p = root.trail[i]
+          return p ? Math.max(0, Math.min(1, (win.now - p.t) / root.trailMs)) : 1
+        }
+        property vector4d trail01: Qt.vector4d(tp(0).x, tp(0).y, tp(1).x, tp(1).y)
+        property vector4d trail23: Qt.vector4d(tp(2).x, tp(2).y, tp(3).x, tp(3).y)
+        property vector4d trail45: Qt.vector4d(tp(4).x, tp(4).y, tp(5).x, tp(5).y)
+        property vector4d trail67: Qt.vector4d(tp(6).x, tp(6).y, tp(7).x, tp(7).y)
+        property vector4d age0123: Qt.vector4d(ta(0), ta(1), ta(2), ta(3))
+        property vector4d age4567: Qt.vector4d(ta(4), ta(5), ta(6), ta(7))
         property real spacing: root.spacing
         property real time: 0
         property real dpr: win.modelData && win.modelData.devicePixelRatio > 0 ? win.modelData.devicePixelRatio : 1
