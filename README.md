@@ -14,8 +14,9 @@
 A live wallpaper for the [Dot Matrice](https://github.com/labrat-0/omarchy-dot-matrice-theme) Omarchy theme.
 
 A still, straight grid of soft dots covers the desktop. Move the mouse and the dots near the
-cursor glow and step aside, then settle back. Rest the pointer for a moment and the dots around
-it bloom into the theme's colour. Nothing moves on its own.
+cursor light up under a soft neon glow and step aside, then settle back. Rest the pointer for a
+moment and the dots around it bloom into the theme's colour. Nothing moves on its own unless you
+turn waves on.
 
 ![Dot Matrice: the dots part around the cursor](demo.webp)
 
@@ -43,10 +44,49 @@ switcher (`Super + Ctrl + W`) and the live dots take that colour. Backgrounds yo
 keep the dots white unless their file name ends in one of those colour names
 (for example `12-rose.jpg`).
 
+## Settings
+
+Everything below can be changed live, from [OmaDots](#omadots) or the command line:
+
+| Setting | Values | Default |
+|---|---|---|
+| Brightness | `0.5` to `5` | `2.6` |
+| Cursor glow | `0` (off) to `1` | `0.35` |
+| Density | `fine` (5 px), `normal` (7 px), `wide` (10 px) | `normal` |
+| Waves | `0` (still) to `1` | `0` |
+| Colour per workspace | `on`, `off` | `off` |
+
+```bash
+omarchy-shell io.github.labrat-0.dot-matrice settings          # all of the above, as JSON
+omarchy-shell io.github.labrat-0.dot-matrice setBrightness 3
+omarchy-shell io.github.labrat-0.dot-matrice setGlow 0.5
+omarchy-shell io.github.labrat-0.dot-matrice setDensity wide
+omarchy-shell io.github.labrat-0.dot-matrice setWaves 0.4
+omarchy-shell io.github.labrat-0.dot-matrice setWorkspaceColors on
+omarchy-shell io.github.labrat-0.dot-matrice setColor teal      # switches the theme background
+```
+
+Out-of-range values are clamped and anything else is ignored. The plugin itself keeps no
+settings file: values set here last until the shell restarts. OmaDots saves its own copy and
+puts them back when the shell starts.
+
+**Waves** follow Omarchy's animations setting (`omarchy toggle animations`): while animations
+are off they stay off. The cursor effects are not animations in that sense and always work.
+
+**Colour per workspace** gives workspace 1 the theme's colour, workspace 2 the next colour in
+the palette, and so on; each monitor shows its own workspace's colour.
+
+### OmaDots
+
+[OmaDots](https://github.com/labrat-0) is a companion bar panel for all of these, plus
+[OmaFade](https://github.com/labrat-0/omarchy-omafade)'s window opacity and Omarchy's animations
+switch, in one place.
+
 ## Performance
 
 It redraws at 30 fps only while the mouse is moving and for a moment after, then holds a still
 frame. The cursor position comes from Hyprland's own socket, so no process is spawned per frame.
+Waves are the exception: while they are above zero the wallpaper redraws continuously.
 
 ## Works with OmaFade
 
@@ -60,7 +100,9 @@ backdrop matches your desktop. Other widgets are welcome to read it too.
 omarchy-shell io.github.labrat-0.dot-matrice status
 ```
 
-shows whether the theme is detected, the current background and dot colour.
+shows whether the theme is detected, the current background and dot colour. If the wallpaper
+service reloads on its own (for example after editing its files) while OmaDots keeps running,
+saved settings come back on the next shell restart (`omarchy restart shell`).
 
 The shader source is `shaders/dotfield.frag`. After editing it, rebuild the compiled copy:
 
