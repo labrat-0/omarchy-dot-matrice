@@ -146,8 +146,11 @@ Item {
   // brightness: dot strength; glow: neon halo under the pointer (0 = off);
   // waves: slow rolling waves (0 = still grid). Waves only run while Omarchy
   // animations are on, and they make the wallpaper redraw continuously.
-  property real brightness: 2.6
-  property real glow: 0.35          // halo size
+  // Master brightness, 0.2..1, applied after the grid/effect contrast, like a
+  // backlight: lower dims everything while the trail stays as distinct.
+  property real brightness: 1
+  readonly property real contrast: 2.6
+  property real glow: 0.25          // trail width
   property real glowStrength: 0.5   // halo brightness (0 = off)
   property real waves: 0
   // Grid density: fine (5 px), normal (7 px, the original), wide (10 px).
@@ -218,7 +221,7 @@ Item {
         msSinceMove: Math.round(Date.now() - root.lastMove), trail: root.trail.length })
     }
     function settings(): string { return root.settingsJson() }
-    function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.5, 5, root.brightness); return root.settingsJson() }
+    function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.2, 1, root.brightness); return root.settingsJson() }
     function setGlow(value: string): string { root.glow = root.clampNumber(value, 0, 1, root.glow); return root.settingsJson() }
     function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
     function setWaves(value: string): string { root.waves = root.clampNumber(value, 0, 1, root.waves); return root.settingsJson() }
@@ -258,7 +261,8 @@ Item {
       ShaderEffect {
         id: field
         anchors.fill: parent
-        property real intensity: root.brightness
+        property real intensity: root.contrast
+        property real level: root.brightness
         property real glow: root.glow
         property real glowStrength: root.glowStrength
         // Trail points in this screen's coordinates, and their ages (0..1).

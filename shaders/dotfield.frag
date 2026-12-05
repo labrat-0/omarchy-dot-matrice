@@ -17,7 +17,7 @@ layout(std140, binding = 0) uniform buf {
   mat4 qt_Matrix;
   float qt_Opacity;
   float time;       // seconds
-  float intensity;  // overall strength, 1 = the site's level
+  float intensity;  // grid-to-effect contrast (fixed by the service)
   float dpr;        // device pixels per logical px
   float mouseK;     // 0..1, how present the pointer is (eases in on move, out after)
   float sway;       // 0..1, how far the waves move the dots (0 = a straight grid)
@@ -25,6 +25,7 @@ layout(std140, binding = 0) uniform buf {
   float heat;       // 0..1, bloom around a resting pointer (dots light up in full colour)
   float glow;       // 0..1, width of the pointer trail glow
   float glowStrength; // 0..1, how bright the trail glow is (0 = off)
+  float level;      // 0.2..1, master brightness: scales grid and effects together
   vec4 trail01;     // pointer trail, newest first: x0 y0 x1 y1 (logical px)
   vec4 trail23;
   vec4 trail45;
@@ -142,7 +143,9 @@ void main() {
     }
   }
 
-  float alpha = clamp(best * intensity * qt_Opacity, 0.0, 1.0);
+  // Contrast first (grid dim, effects up to full), then the master level, like
+  // a backlight: dimming keeps the trail just as distinct from the grid.
+  float alpha = clamp(best * intensity, 0.0, 1.0) * clamp(level, 0.0, 1.0) * qt_Opacity;
   vec3 color = mix(tint.rgb, vec3(1.0), 0.55 * clamp(bestLit, 0.0, 1.0));
   fragColor = vec4(color * alpha, alpha);
 }

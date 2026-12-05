@@ -14,7 +14,7 @@
 A live wallpaper for the [Dot Matrice](https://github.com/labrat-0/omarchy-dot-matrice-theme) Omarchy theme.
 
 A still, straight grid of soft dots covers the desktop. Move the mouse and the dots near the
-cursor light up under a soft neon glow and step aside, then settle back. Rest the pointer for a
+cursor step aside, and a slim streak of lit dots trails behind it and fades like smoke. Rest the pointer for a
 moment and the dots around it bloom into the theme's colour. Nothing moves on its own unless you
 turn waves on.
 
@@ -50,16 +50,18 @@ Everything below can be changed live, from [OmaDots](#omadots) or the command li
 
 | Setting | Values | Default |
 |---|---|---|
-| Brightness | `0.5` to `5` | `2.6` |
-| Cursor glow | `0` (off) to `1` | `0.35` |
+| Brightness | `0.2` to `1` | `1` |
+| Trail glow | `0` (off) to `1` | `0.5` |
+| Trail width | `0` to `1` | `0.25` |
 | Density | `fine` (5 px), `normal` (7 px), `wide` (10 px) | `normal` |
 | Waves | `0` (still) to `1` | `0` |
 | Colour per workspace | `on`, `off` | `off` |
 
 ```bash
 omarchy-shell io.github.labrat-0.dot-matrice settings          # all of the above, as JSON
-omarchy-shell io.github.labrat-0.dot-matrice setBrightness 3
-omarchy-shell io.github.labrat-0.dot-matrice setGlow 0.5
+omarchy-shell io.github.labrat-0.dot-matrice setBrightness 0.8
+omarchy-shell io.github.labrat-0.dot-matrice setGlowStrength 0.6
+omarchy-shell io.github.labrat-0.dot-matrice setGlow 0.25
 omarchy-shell io.github.labrat-0.dot-matrice setDensity wide
 omarchy-shell io.github.labrat-0.dot-matrice setWaves 0.4
 omarchy-shell io.github.labrat-0.dot-matrice setWorkspaceColors on
@@ -69,6 +71,9 @@ omarchy-shell io.github.labrat-0.dot-matrice setColor teal      # switches the t
 Out-of-range values are clamped and anything else is ignored. The plugin itself keeps no
 settings file: values set here last until the shell restarts. OmaDots saves its own copy and
 puts them back when the shell starts.
+
+**Brightness** works like a backlight for the wallpaper: the grid and the trail are dimmed
+together, so the trail stays just as distinct at any level.
 
 **Waves** follow Omarchy's animations setting (`omarchy toggle animations`): while animations
 are off they stay off. The cursor effects are not animations in that sense and always work.
