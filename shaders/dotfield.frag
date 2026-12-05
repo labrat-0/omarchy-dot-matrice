@@ -56,7 +56,7 @@ vec2 trailAt(vec2 s0, float width) {
     float age = ages[k];
     if (age >= 1.0) continue;
     float w = pow(1.0 - age, 1.3);
-    float r = width * (0.65 + 0.9 * age);
+    float r = width * (0.9 + 0.35 * age);
     vec2 d = s0 - pts[k];
     float v = w * exp(-dot(d, d) / (2.0 * r * r));
     if (v > lit) { lit = v; litAge = age; }
@@ -84,8 +84,7 @@ void main() {
   // Near the pointer dots can be pushed up to ~3 cells, so search wider there.
   bool nearMouse = mouseK > 0.001 && length(s - mouse) < pushR + 3.0 * gap;
   // Trail width: `glow` (the size slider) sets it, `glowStrength` how bright.
-  float coreR = (24.0 + 140.0 * glow) * 0.34;         // logical px
-  float headR = 7.0 + 6.0 * glow;                     // the meteor's head, logical px
+  float coreR = 4.0 + 16.0 * glow;                    // trail half-width, logical px
 
   for (int j = -3; j <= 3; j++) {
     for (int i = -3; i <= 3; i++) {
@@ -107,7 +106,8 @@ void main() {
       // The pointer: a spotlight that brightens dots, and a push that clears a pocket.
       if (mouseK > 0.001) {
         vec2 dm = pos - mouse; float dd = length(dm);
-        a += (0.42 - a) * mouseK * max(0.0, 1.0 - dd / glowR);
+        // The round spotlight is the old look; with the trail on, the trail is the light.
+        if (glowStrength <= 0.001) a += (0.42 - a) * mouseK * max(0.0, 1.0 - dd / glowR);
         if (dd < pushR && dd > 0.001) { float f = 1.0 - dd / pushR; pos += dm / dd * f * f * pushAmt * mouseK; }
       }
       // The glow is the dots themselves: along the pointer's trail they light
@@ -115,20 +115,17 @@ void main() {
       // dimmer, a little variation per dot) instead of a smooth round haze.
       // Lit dots also grow and run white-hot at the core, so the trail still
       // reads when the dots are already bright.
-      // Meteor: a pinpoint head at the pointer burns fully lit and near white;
-      // behind it a bright trail, broken into scan rows, that fades like smoke.
+      // A slim, bright streak of dots behind the pointer, broken into scan rows,
+      // fading like smoke. No round glow anywhere.
       float litScan = 0.0;
       if (glowStrength > 0.001) {
-        vec2 tr = trailAt(s0, coreR * 1.1);
+        vec2 tr = trailAt(s0, coreR);
         if (tr.x > 0.002) {
           float scan = (mod(c.y, 2.0) < 1.0 ? 1.0 : 0.42) * (0.66 + 0.34 * hash(c + 17.0));
           // Smoke: as the trail ages, more dots drop out, at random per dot.
           float smoke = smoothstep(tr.y * 1.1 - 0.1, tr.y * 1.1 + 0.15, hash(c + 41.0));
-          litScan = min(1.0, glowStrength * 1.7 * tr.x * scan * mix(1.0, smoke, tr.y));
+          litScan = min(1.0, glowStrength * 2.2 * tr.x * scan * mix(1.0, smoke, tr.y));
         }
-        vec2 dhd = s0 - mouse;
-        float head = mouseK * exp(-dot(dhd, dhd) / (2.0 * headR * headR));
-        litScan = max(litScan, min(1.0, head * (0.6 + 0.8 * glowStrength)));
         a += (0.98 - a) * litScan;
       }
       // Where the pointer rests a moment, the dots around it bloom into their colour.
@@ -139,7 +136,7 @@ void main() {
       }
 
       float px = length(s - pos) * dpr;
-      float sgl = sg * (1.0 + 0.9 * litScan);
+      float sgl = sg * (1.0 + 0.3 * litScan);
       float k = exp(-px * px / (2.0 * sgl * sgl)) * min(1.0, edge * (1.0 + litScan));
       if (a * k > best) { best = a * k; bestLit = litScan; }
     }
