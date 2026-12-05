@@ -149,7 +149,9 @@ Item {
   // Master brightness, 0.2..1, applied after the grid/effect contrast, like a
   // backlight: lower dims everything while the trail stays as distinct.
   property real brightness: 1
-  readonly property real contrast: 5.0
+  // Grid strength and dot size: tuned defaults, adjustable over IPC for testing.
+  property real contrast: 7.0
+  property real dotScale: 1.4
   property real glow: 0.25          // trail width
   property real glowStrength: 0.5   // halo brightness (0 = off)
   property real waves: 0
@@ -223,6 +225,8 @@ Item {
     function settings(): string { return root.settingsJson() }
     function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.2, 1, root.brightness); return root.settingsJson() }
     function setGlow(value: string): string { root.glow = root.clampNumber(value, 0, 1, root.glow); return root.settingsJson() }
+    function setContrast(value: string): string { root.contrast = root.clampNumber(value, 1, 12, root.contrast); return root.settingsJson() }
+    function setDotSize(value: string): string { root.dotScale = root.clampNumber(value, 0.5, 2.5, root.dotScale); return root.settingsJson() }
     function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
     function setWaves(value: string): string { root.waves = root.clampNumber(value, 0, 1, root.waves); return root.settingsJson() }
     function setColor(name: string): string { return root.setColor(name) }
@@ -263,6 +267,7 @@ Item {
         anchors.fill: parent
         property real intensity: root.contrast
         property real level: root.brightness
+        property real dotScale: root.dotScale
         property real glow: root.glow
         property real glowStrength: root.glowStrength
         // Trail points in this screen's coordinates, and their ages (0..1).

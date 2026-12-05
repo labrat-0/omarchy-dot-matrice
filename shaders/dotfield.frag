@@ -26,6 +26,7 @@ layout(std140, binding = 0) uniform buf {
   float glow;       // 0..1, width of the pointer trail glow
   float glowStrength; // 0..1, how bright the trail glow is (0 = off)
   float level;      // 0.2..1, master brightness: scales grid and effects together
+  float dotScale;   // dot size multiplier (1 = the original 0.75 px radius)
   vec4 trail01;     // pointer trail, newest first: x0 y0 x1 y1 (logical px)
   vec4 trail23;
   vec4 trail45;
@@ -76,7 +77,7 @@ void main() {
   vec2 s = qt_TexCoord0 * size;             // logical px, top-left origin
   vec2 cell = floor(s / gap);
   vec2 d1 = vec2(0.94, 0.34), d2 = vec2(-0.51, 0.86), d3 = vec2(-0.89, -0.45);
-  float r = 0.75 * (gap / 7.0) * dpr;      // dot radius, device px (scales with the pitch)
+  float r = 0.75 * dotScale * (gap / 7.0) * dpr;  // dot radius, device px (scales with the pitch)
   float sg = max(0.48, r * 0.6);
   float edge = min(1.0, r * r / (sg * sg) * 0.8);
   float best = 0.0;
