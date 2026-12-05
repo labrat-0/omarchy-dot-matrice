@@ -29,9 +29,9 @@ Item {
   // `background` link when you switch, so watching its folder (no polling)
   // tells us to read the link again.
   readonly property var palette: ({
-    "white": "#f4f4f5", "ice-blue": "#8ccaf5", "sage": "#92c486", "amber": "#f5b84a",
-    "soft-violet": "#a994f0", "purple": "#9a5cf0", "rose": "#f590b4", "teal": "#4cc7bb",
-    "mint": "#86f2c4", "coral": "#f58a72", "steel": "#8aa2bf"
+    "white": "#f4f4f5", "ice-blue": "#6fd0ff", "sage": "#8fe57a", "amber": "#ffb52e",
+    "soft-violet": "#b19bff", "purple": "#a45cff", "rose": "#ff7ab8", "teal": "#2fe6d2",
+    "mint": "#6dffc9", "coral": "#ff7a5c", "steel": "#8fb4e8"
   })
   property string backgroundPath: ""
   readonly property string dotColor: {
@@ -125,12 +125,69 @@ Item {
   }
 
   // `omarchy-shell io.github.labrat-0.dot-matrice status` for troubleshooting.
+  // Look settings, adjustable live (the OmaLook panel drives them over IPC).
+  // brightness: dot strength; glow: neon halo under the pointer (0 = off);
+  // waves: slow rolling waves (0 = still grid). Waves only run while Omarchy
+  // animations are on, and they make the wallpaper redraw continuously.
+  property real brightness: 2.6
+  property real glow: 0.35
+  property real waves: 0
+  readonly property bool animationsOn: Style.duration(1000) > 0
+  readonly property real wavesNow: animationsOn ? waves : 0
+
+  function clampNumber(value, lo, hi, fallback) {
+    var n = Number(value)
+    if (!isFinite(n)) return fallback
+    return Math.max(lo, Math.min(hi, n))
+  }
+
+  function settingsJson() {
+    return JSON.stringify({ brightness: root.brightness, glow: root.glow, waves: root.waves,
+      animationsOn: root.animationsOn, color: root.colorName, colors: Object.keys(root.palette),
+      palette: root.palette, themeActive: root.themeActive })
+  }
+
+  // The colour is the theme's background: pick the file named for it.
+  readonly property string colorName: {
+    var m = /\/\d+-([a-z-]+)\.[a-z]+$/.exec(backgroundPath)
+    return m && palette[m[1]] ? m[1] : "white"
+  }
+  property string pendingColor: ""
+  function setColor(name) {
+    name = String(name || "")
+    if (!palette[name] || !root.themeActive) return "no"
+    if (findBackground.running) return "busy"
+    root.pendingColor = name
+    findBackground.command = ["/usr/bin/find", "-L", root.stateDir + "/theme/backgrounds", "-maxdepth", "1",
+                              "-type", "f", "-regextype", "posix-extended",
+                              "-regex", ".*/[0-9]+-" + name + "\\.(png|jpg|jpeg|webp)"]
+    findBackground.running = true
+    return "ok"
+  }
+  Process {
+    id: findBackground
+    clearEnvironment: true
+    stdout: StdioCollector {
+      id: foundOut
+      onStreamFinished: {
+        var path = String(foundOut.text || "").split("\n")[0].trim()
+        if (path.indexOf(root.stateDir + "/theme/backgrounds/") === 0 && path.length < 512)
+          Quickshell.execDetached(["omarchy", "theme", "bg", "set", path])
+      }
+    }
+  }
+
   IpcHandler {
     target: "io.github.labrat-0.dot-matrice"
     function status(): string {
       return JSON.stringify({ themeActive: root.themeActive, background: root.backgroundPath, dotColor: root.dotColor, cursor: [root.cursor.x, root.cursor.y],
         msSinceMove: Math.round(Date.now() - root.lastMove) })
     }
+    function settings(): string { return root.settingsJson() }
+    function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.5, 5, root.brightness); return root.settingsJson() }
+    function setGlow(value: string): string { root.glow = root.clampNumber(value, 0, 1, root.glow); return root.settingsJson() }
+    function setWaves(value: string): string { root.waves = root.clampNumber(value, 0, 1, root.waves); return root.settingsJson() }
+    function setColor(name: string): string { return root.setColor(name) }
   }
 
   Variants {
@@ -154,7 +211,7 @@ Item {
       property real now: Date.now()
       readonly property bool moving: now - root.lastMove < 2000
       // Only the mouse moves the dots, so redraw only around mouse activity.
-      readonly property bool live: visible && (moving || field.mouseK > 0.002
+      readonly property bool live: visible && (moving || root.wavesNow > 0.001 || field.mouseK > 0.002
                                                || Math.abs(field.heat - field.heatTarget) > 0.002)
       readonly property point local: Qt.point(root.cursor.x - (modelData ? modelData.x : 0),
                                               root.cursor.y - (modelData ? modelData.y : 0))
@@ -162,24 +219,27 @@ Item {
       ShaderEffect {
         id: field
         anchors.fill: parent
-        property real intensity: 1.8
+        property real intensity: root.brightness
+        property real glow: root.glow
         property real time: 0
         property real dpr: win.modelData && win.modelData.devicePixelRatio > 0 ? win.modelData.devicePixelRatio : 1
         property size size: Qt.size(width, height)
         property point mouse: win.local
         property real mouseK: win.now - root.lastMove < 700 ? 1 : 0
-        // A still, straight grid: no background waves. Only the pointer moves
-        // dots (glow and push), and they settle back after it stops.
-        property real sway: 0
-        property real waves: 0
+        // Waves (and the sway that comes with them) only when the waves setting
+        // is above zero and Omarchy animations are on; otherwise a still grid.
+        property real sway: root.wavesNow
+        property real waves: root.wavesNow
         // Bloom: once the mouse rests ~0.7 s, the dots around it light up in colour.
         readonly property real heatTarget: win.now - root.lastMove > 700 ? 1 : 0
         property real heat: heatTarget
-        Behavior on heat { NumberAnimation { duration: Style.duration(field.heat < 0.5 ? 900 : 300); easing.type: Easing.OutCubic } }
+        // The cursor fades are the effect itself (dots settle back), cost nothing
+        // while the mouse is still, and so stay on even when Omarchy animations are off.
+        Behavior on heat { NumberAnimation { duration: field.heat < 0.5 ? 900 : 300; easing.type: Easing.OutCubic } }
         property color tint: root.dotColor
         fragmentShader: Qt.resolvedUrl("shaders/dotfield.frag.qsb")
 
-        Behavior on mouseK { NumberAnimation { duration: Style.duration(field.mouseK > 0.5 ? 450 : 160); easing.type: Easing.OutCubic } }
+        Behavior on mouseK { NumberAnimation { duration: field.mouseK > 0.5 ? 450 : 160; easing.type: Easing.OutCubic } }
       }
 
       // 30 fps clock, running only while the desktop is visible.
