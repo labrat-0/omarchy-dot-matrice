@@ -1,0 +1,754 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+
+// The Dot Matrice panel (formerly OmaDots): one panel for how the desktop
+// looks. It drives this plugin's wallpaper service and, when installed,
+// OmaFade, both over their IPC targets:
+//   Dot Matrice (io.github.labrat-0.dot-matrice)  color, density, brightness,
+//                                                 cursor glow, waves, color per workspace
+//   OmaFade     (io.github.labrat-0.omafade)      window opacity and borders
+// plus Omarchy's animations switch. Its only state is the dot settings, saved
+// in its own bar entry and pushed to the wallpaper when the panel first hears
+// from it. A missing plugin just grays out its section with a hint.
+BarWidget {
+  id: root
+
+  // The panel talks to the wallpaper service and OmaFade the same way scripts do,
+  // through their IPC targets: it polls their state while the panel
+  // is open and sends changes, the latest value per command, one at a time.
+  readonly property string dotsId: "io.github.labrat-0.dot-matrice"
+  readonly property string fadeId: "io.github.labrat-0.omafade"
+  property var dots: null      // { brightness, glow, waves, density, workspaceColors, animationsOn, colorName, palette, themeActive }
+  property var fade: null      // { level, opaque, hasWindow, targetIsVideo, globalBorderless, classText }
+  property bool popupOpen: false
+  property bool pushedSaved: false
+  property var outbox: []      // [{ target, method, arg }], newest per target+method
+
+  function parse(text) {
+    var raw = String(text || "")
+    if (raw.length > 16384) return null
+    try { var v = JSON.parse(raw); return v && typeof v === "object" ? v : null } catch (e) { return null }
+  }
+
+  function applyDots(text) {
+    var d = parse(text)
+    if (!d || !d.palette || typeof d.palette !== "object") { dots = null; return }
+    var palette = ({})
+    for (var k in d.palette) if (/^[a-z-]{1,24}$/.test(k) && /^#[0-9a-f]{6}$/i.test(String(d.palette[k]))) palette[k] = d.palette[k]
+    var next = {
+      brightness: num(d.brightness, 1, 0.2, 1), glow: num(d.glow, 0.25, 0, 1),
+      glowStrength: num(d.glowStrength, 0.35, 0, 1), waves: num(d.waves, 0, 0, 1),
+      density: ["fine", "normal", "wide"].indexOf(d.density) >= 0 ? d.density : "normal",
+      workspaceColors: d.workspaceColors === true,
+      animationsOn: d.animationsOn === true, themeActive: d.themeActive === true,
+      colorName: palette[d.color] ? d.color : "white", palette: palette
+    }
+    // Keep what the user is dragging; the reply may be from before the drag.
+    if (dots && pendingFor(dotsId)) { next.brightness = dots.brightness; next.glow = dots.glow; next.glowStrength = dots.glowStrength; next.waves = dots.waves; next.density = dots.density }
+    var first = dots === null
+    dots = next
+    if (first) pushSaved()
+  }
+
+  function applyFade(text) {
+    var f = parse(text)
+    if (!f) { fade = null; return }
+    var next = {
+      level: Math.round(num(f.level, 100, 1, 100)), opaque: f.opaque === true,
+      hasWindow: /^0x[0-9a-f]+$/i.test(String(f.address || "")), targetIsVideo: f.video === true,
+      globalBorderless: f.globalBorderless === true,
+      defaultLevel: Math.round(num(f.defaultLevel, 0, 0, 100)),
+      classText: String(f.className || "").replace(/[\x00-\x1f]/g, "").slice(0, 48)
+    }
+    if (fade && pendingFor(fadeId)) next.level = fade.level
+    fade = next
+  }
+
+  function num(v, fallback, lo, hi) {
+    var n = Number(v)
+    return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback
+  }
+
+  function pendingFor(target) {
+    if (sender.running && sender.target === target) return true
+    for (var i = 0; i < outbox.length; i++) if (outbox[i].target === target) return true
+    return false
+  }
+
+  function send(target, method, arg) {
+    var next = outbox.filter(function(m) { return !(m.target === target && m.method === method) })
+    next.push({ target: target, method: method, arg: arg === undefined ? "" : String(arg) })
+    outbox = next
+    pump()
+  }
+  function pump() {
+    if (sender.running || outbox.length === 0) return
+    var m = outbox[0]
+    outbox = outbox.slice(1)
+    sender.target = m.target
+    sender.command = ["omarchy-shell", m.target, m.method].concat(m.arg !== "" ? [m.arg] : [])
+    sender.running = true
+  }
+
+  // Dot settings are changed optimistically so sliders follow the finger.
+  function setDots(key, value) {
+    if (!dots) return
+    var copy = Object.assign({}, dots); copy[key] = value; dots = copy
+    var method = key === "brightness" ? "setBrightness" : key === "glow" ? "setGlow"
+      : key === "glowStrength" ? "setGlowStrength" : "setWaves"
+    send(dotsId, method, Math.round(value * 100) / 100)
+  }
+  function setDensity(name) {
+    if (!dots || ["fine", "normal", "wide"].indexOf(name) < 0) return
+    var copy = Object.assign({}, dots); copy.density = name; dots = copy
+    send(dotsId, "setDensity", name)
+    persist()
+  }
+  // Options that are words or switches: applied at once and saved as-is.
+  function setDotsOption(key, method, value) {
+    if (!dots) return
+    var copy = Object.assign({}, dots); copy[key] = value; dots = copy
+    var arg = typeof value === "boolean" ? (value ? "on" : "off") : value
+    send(dotsId, method, arg)
+    persist()
+  }
+  function setLevel(v) {
+    if (!fade) return
+    var copy = Object.assign({}, fade); copy.level = Math.round(v); copy.opaque = false; fade = copy
+    send(fadeId, "set", Math.round(v))
+  }
+
+  // The saved look lives in this widget's own bar entry (shell.json). The
+  // wallpaper starts from its defaults, so the saved values are pushed to it
+  // whenever the panel first hears from it.
+  function savedNumber(key, fallback, lo, hi) { return num(setting(key, fallback), fallback, lo, hi) }
+  function pushSaved() {
+    if (!dots || pushedSaved) return
+    pushedSaved = true
+    // Brightness is a 0.2-1 master level; older saves (up to 5) clamp to 1.
+    setDots("brightness", savedNumber("dotBrightness", 1, 0.2, 1))
+    setDots("glow", savedNumber("dotGlow", 0.25, 0, 1))
+    setDots("glowStrength", savedNumber("dotGlowStrength", 0.5, 0, 1))
+    setDots("waves", savedNumber("dotWaves", 0, 0, 1))
+    var density = String(setting("dotDensity", "normal"))
+    if (density !== "normal") setDensity(density)
+    if (setting("dotWorkspaceColors", false) === true) setDotsOption("workspaceColors", "setWorkspaceColors", true)
+  }
+  // The shell replaces this widget's whole entry on every write, so always
+  // write the complete set from the current state, never one key alone.
+  function persist() {
+    var api = bar && bar.shell
+    if (!dots || !api || typeof api.updateEntryInline !== "function") return
+    api.updateEntryInline("io.github.labrat-0.dot-matrice", {
+      dotBrightness: Math.round(dots.brightness * 100) / 100,
+      dotGlow: Math.round(dots.glow * 100) / 100,
+      dotGlowStrength: Math.round(dots.glowStrength * 100) / 100,
+      dotWaves: Math.round(dots.waves * 100) / 100,
+      dotDensity: dots.density,
+      dotWorkspaceColors: dots.workspaceColors === true
+    })
+  }
+  function save(key, value) { persist() }
+
+  function refresh() {
+    if (!dotsPoll.running) dotsPoll.running = true
+    if (!fadePoll.running) fadePoll.running = true
+  }
+
+  Process {
+    id: dotsPoll
+    command: ["omarchy-shell", root.dotsId, "settings"]
+    stdout: StdioCollector { id: dotsOut; waitForEnd: true }
+    onExited: function(code) { root.applyDots(code === 0 ? dotsOut.text : "") }
+  }
+  Process {
+    id: fadePoll
+    command: ["omarchy-shell", root.fadeId, "status"]
+    stdout: StdioCollector { id: fadeOut; waitForEnd: true }
+    onExited: function(code) { root.applyFade(code === 0 ? fadeOut.text : "") }
+  }
+  Process {
+    id: sender
+    property string target: ""
+    onExited: { sender.target = ""; root.pump() }
+  }
+
+  // Every command the panel runs has a deadline: SIGTERM after `budget`
+  // seconds, SIGKILL two seconds later, then it stops waiting and moves on,
+  // so a stuck call can never block later changes. The outbox itself holds at
+  // most one entry per target and command.
+  component ProcWatch: Timer {
+    id: watch
+    required property var proc
+    property int budget: 3
+    property int ticks: 0
+    signal abandoned()
+    interval: 1000
+    repeat: true
+    running: proc.running
+    onRunningChanged: ticks = 0
+    onTriggered: {
+      ticks += 1
+      if (ticks === budget) proc.signal(15)
+      else if (ticks === budget + 2) proc.signal(9)
+      else if (ticks >= budget + 4) { proc.running = false; watch.abandoned() }
+    }
+  }
+  ProcWatch { proc: dotsPoll }
+  ProcWatch { proc: fadePoll }
+  ProcWatch { proc: sender; onAbandoned: { sender.target = ""; root.pump() } }
+  // Once at start (to push the saved look), then every second while open.
+  Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true
+          onTriggered: if (root.popupOpen || !root.pushedSaved) root.refresh() }
+
+  readonly property color ink: bar ? bar.foreground : Commons.Color.foreground
+  readonly property color barInk: bar ? bar.barForeground : "white"
+  readonly property color dim: Qt.darker(ink, 1.45)
+  readonly property string face: bar ? bar.fontFamily : ""
+  readonly property bool dotsReady: dots !== null && dots.themeActive === true
+  readonly property string dotHex: dots && dots.palette ? (dots.palette[dots.colorName] || "#f4f4f5") : "#f4f4f5"
+  readonly property bool fadeReady: fade !== null && fade.hasWindow === true
+  readonly property bool video: fadeReady && fade.targetIsVideo === true
+
+  function titleCase(name) {
+    return String(name || "").split("-").map(function(w) { return w.charAt(0).toUpperCase() + w.slice(1) }).join(" ")
+  }
+
+  readonly property string tooltipText: {
+    var parts = []
+    if (dotsReady) parts.push(titleCase(dots.colorName) + " dots")
+    if (fadeReady) parts.push(video ? "video, solid" : (fade.opaque ? "opaque" : fade.level + "% window"))
+    return "Dot Matrice" + (parts.length ? " · " + parts.join(" · ") : "")
+  }
+
+  // Live preview of a hovered color on the wallpaper; "" clears it. Refreshed
+  // while the pointer stays, because the wallpaper drops a stale preview.
+  property string previewing: ""
+  function previewColor(name) {
+    if (name === previewing) return
+    previewing = name
+    send(dotsId, "setPreview", name === "" ? "off" : name)
+  }
+  Timer {
+    interval: 2500; repeat: true; running: root.previewing !== ""
+    onTriggered: root.send(root.dotsId, "setPreview", root.previewing)
+  }
+  onPopupOpenChanged: if (!popupOpen) previewColor("")
+
+  function close() { popupOpen = false }
+  function open() { popupOpen = true; refresh() }
+  function toggle() { popupOpen ? close() : open() }
+
+  implicitWidth: vertical ? barSize : button.implicitWidth
+  implicitHeight: vertical ? button.implicitHeight : barSize
+
+  BarIconButton {
+    id: button
+    anchors.fill: parent
+    bar: root.bar
+    iconComponent: Component {
+      Item {
+        Text {
+          textFormat: Text.PlainText
+          anchors.centerIn: parent
+          text: "󰏘"
+          color: root.dotsReady ? root.dotHex : root.barInk
+          font.family: root.face
+          font.pixelSize: Style.space(15)
+        }
+      }
+    }
+    slotSize: Style.bar.statusSlot
+    tooltipText: root.tooltipText
+    onPressed: function(buttonCode) { root.toggle() }
+  }
+
+  // Omarchy's own animations switch (Hyprland animations, blur, shadows).
+  // Waves follow it; the button saves opening a terminal.
+  function toggleAnimations() {
+    if (!dots) return
+    var on = !dots.animationsOn
+    Quickshell.execDetached(["omarchy", "toggle", "animations", on ? "on" : "off"])
+    var c = Object.assign({}, dots); c.animationsOn = on; dots = c
+  }
+
+  readonly property real labelWidth: Style.space(52)
+  readonly property real valueWidth: Style.space(34)
+  readonly property color accent: dotsReady ? dotHex : ink
+
+  PopupCard {
+    id: popup
+    anchorItem: root
+    bar: root.bar
+    owner: root
+    open: root.popupOpen
+    Aurora { anchors.fill: parent; z: -1; running: root.popupOpen }
+    contentWidth: popup.fittedContentWidth(Style.space(258))
+    contentHeight: popup.fittedContentHeight(column.implicitHeight)
+
+    Column {
+      id: column
+      width: parent.width
+      spacing: Style.space(7)
+
+      // ---------------------------------------------------------------- head
+      Item {
+        width: parent.width
+        implicitHeight: headTitle.implicitHeight
+        Text {
+          id: headTitle
+          textFormat: Text.PlainText
+          text: "DOT MATRICE"
+          color: root.ink
+          font.family: root.face
+          font.pixelSize: Style.font.caption
+          font.bold: true
+          font.letterSpacing: 2.5
+        }
+        Text {
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          width: parent.width - headTitle.width - Style.space(10)
+          horizontalAlignment: Text.AlignRight
+          textFormat: Text.PlainText
+          text: ((root.dotsReady ? root.dots.colorName.replace(/-/g, " ") : "")
+                 + (root.dotsReady && root.fadeReady ? " · " : "")
+                 + (root.fadeReady ? (root.video ? "video" : (root.fade.opaque ? "solid" : root.fade.level + "%")) : "")).toUpperCase()
+          color: root.accent
+          font.family: root.face
+          font.pixelSize: Style.font.caption - 1
+          font.letterSpacing: 1
+          elide: Text.ElideLeft
+        }
+      }
+      GlowLine {}
+
+      // ---------------------------------------------------------------- dots
+      SectionHead { title: "DOTS"; index: "01" }
+      Caption { text: root.dots ? "SWITCH TO DOT MATRICE TO USE DOTS" : "DOT MATRICE PLUGIN NOT FOUND"; visible: !root.dotsReady }
+
+      Column {
+        visible: root.dotsReady
+        width: parent.width
+        spacing: Style.space(7)
+
+        // Colors as tiny 3x3 dot clusters, a piece of the wallpaper in each
+        // color. The selected one is fully lit and underlined; the rest sit
+        // dim. Hovering one lights it and previews it on the live wallpaper.
+        Row {
+          id: swatchRow
+          readonly property var names: root.dots && root.dots.palette ? Object.keys(root.dots.palette) : []
+          readonly property real cell: names.length ? Math.floor(parent.width / names.length) : 0
+          anchors.horizontalCenter: parent.horizontalCenter
+          Repeater {
+            model: swatchRow.names
+            Item {
+              id: swatch
+              required property string modelData
+              readonly property bool current: root.dots && root.dots.colorName === modelData
+              readonly property bool hovered: swatchMouse.containsMouse
+              readonly property color tone: root.dots ? root.dots.palette[modelData] : "white"
+              readonly property real dot: Math.max(2, Math.floor((swatchRow.cell - 6) / 4.2))
+              width: swatchRow.cell
+              height: dot * 3 + 4 + 5
+              Grid {
+                id: cluster
+                columns: 3
+                spacing: Math.max(1, Math.round(swatch.dot * 0.55))
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                opacity: swatch.current ? 1 : (swatch.hovered ? 0.85 : 0.4)
+                Repeater {
+                  model: 9
+                  Rectangle {
+                    width: swatch.dot; height: width; radius: width / 2
+                    color: swatch.tone
+                  }
+                }
+              }
+              Rectangle {   // underline under the selected color
+                visible: swatch.current
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: cluster.bottom
+                anchors.topMargin: 4
+                width: cluster.width
+                height: 2
+                radius: 1
+                color: swatch.tone
+              }
+              MouseArea {
+                id: swatchMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: if (root.dots) {
+                  root.send(root.dotsId, "setColor", swatch.modelData)
+                  var c = Object.assign({}, root.dots); c.colorName = swatch.modelData; root.dots = c
+                }
+                onEntered: { colorName.hovered = swatch.modelData; root.previewColor(swatch.modelData) }
+                onExited: if (colorName.hovered === swatch.modelData) { colorName.hovered = ""; root.previewColor("") }
+              }
+            }
+          }
+        }
+
+        Caption { id: colorName; property string hovered: ""; text: (hovered || (root.dots ? root.dots.colorName : "")).replace(/-/g, " ").toUpperCase(); color: root.accent }
+
+        Segmented {
+          options: ["fine", "normal", "wide"]
+          current: root.dots ? root.dots.density : "normal"
+          onPicked: function(name) { root.setDensity(name) }
+        }
+
+        Chip {
+          width: parent.width
+          text: "COLOR PER WORKSPACE  " + (root.dots && root.dots.workspaceColors ? "ON" : "OFF")
+          lit: root.dots && root.dots.workspaceColors
+          onClicked: if (root.dots) root.setDotsOption("workspaceColors", "setWorkspaceColors", !root.dots.workspaceColors)
+        }
+
+        SliderRow {
+          label: "BRIGHT"
+          valueText: Math.round(brightSlider.liveValue) + "%"
+          LookSlider {
+            id: brightSlider
+            anchors.fill: parent
+            color: root.accent
+            minimum: 20; maximum: 100; step: 5
+            value: root.dots ? Math.round(root.dots.brightness * 100) : 100
+            onMoved: function(v) { root.setDots("brightness", v / 100) }
+            onReleased: function(v) { root.setDots("brightness", v / 100); root.persist() }
+            onRightClicked: { root.setDots("brightness", 1); root.persist() }
+          }
+        }
+        SliderRow {
+          label: "GLOW"
+          valueText: Math.round(glowSlider.liveValue) === 0 ? "OFF" : Math.round(glowSlider.liveValue) + "%"
+          LookSlider {
+            id: glowSlider
+            anchors.fill: parent
+            color: root.accent
+            minimum: 0; maximum: 100; step: 5
+            value: root.dots ? Math.round(root.dots.glowStrength * 100) : 50
+            onMoved: function(v) { root.setDots("glowStrength", v / 100) }
+            onReleased: function(v) { root.setDots("glowStrength", v / 100); root.persist() }
+            onRightClicked: { root.setDots("glowStrength", 0.5); root.persist() }
+          }
+        }
+        SliderRow {
+          label: "SIZE"
+          valueText: Math.round(sizeSlider.liveValue) + "%"
+          LookSlider {
+            id: sizeSlider
+            anchors.fill: parent
+            color: root.accent
+            enabled: root.dots && root.dots.glowStrength > 0
+            opacity: enabled ? 1 : 0.3
+            minimum: 0; maximum: 100; step: 5
+            value: root.dots ? Math.round(root.dots.glow * 100) : 25
+            onMoved: function(v) { root.setDots("glow", v / 100) }
+            onReleased: function(v) { root.setDots("glow", v / 100); root.persist() }
+            onRightClicked: { root.setDots("glow", 0.25); root.persist() }
+          }
+        }
+        SliderRow {
+          label: "WAVES"
+          valueText: !root.dots || !root.dots.animationsOn ? "--"
+            : (Math.round(wavesSlider.liveValue) === 0 ? "OFF" : Math.round(wavesSlider.liveValue) + "%")
+          LookSlider {
+            id: wavesSlider
+            anchors.fill: parent
+            color: root.accent
+            enabled: root.dots && root.dots.animationsOn
+            opacity: enabled ? 1 : 0.3
+            minimum: 0; maximum: 100; step: 5
+            value: root.dots ? Math.round(root.dots.waves * 100) : 0
+            onMoved: function(v) { root.setDots("waves", v / 100) }
+            onReleased: function(v) { root.setDots("waves", v / 100); root.save("dotWaves", v / 100) }
+            onRightClicked: { root.setDots("waves", 0); root.save("dotWaves", 0) }
+          }
+        }
+      }
+
+      Chip {
+        width: parent.width
+        visible: root.dots !== null
+        text: "ANIMATIONS  " + (root.dots && root.dots.animationsOn ? "ON" : "OFF")
+        lit: root.dots && root.dots.animationsOn
+        onClicked: root.toggleAnimations()
+      }
+
+      GlowLine {}
+
+      // ------------------------------------------------------------- windows
+      SectionHead { title: "WINDOW"; index: "02" }
+      Caption { text: root.fade ? "FOCUS A WINDOW" : "OMAFADE PLUGIN NOT FOUND"; visible: !root.fadeReady }
+
+      Column {
+        visible: root.fadeReady
+        width: parent.width
+        spacing: Style.space(7)
+
+        SliderRow {
+          label: "OPACITY"
+          valueText: root.video ? "VIDEO" : (root.fade && root.fade.opaque ? "SOLID"
+            : Math.round(opacitySlider.dragging ? opacitySlider.liveValue : (root.fade ? root.fade.level : 100)) + "%")
+          LookSlider {
+            id: opacitySlider
+            anchors.fill: parent
+            color: root.ink
+            minimum: 15; maximum: 100; step: 1
+            value: root.fade ? root.fade.level : 100
+            enabled: !root.video
+            opacity: root.video || (root.fade && root.fade.opaque) ? 0.4 : 1
+            onMoved: function(v) { root.setLevel(v) }
+            onReleased: function(v) { root.setLevel(v) }
+            onRightClicked: root.send(root.fadeId, "reset")
+          }
+        }
+
+        Row {
+          width: parent.width
+          spacing: Style.space(4)
+          Repeater {
+            model: [100, 80, 70, 60, 40]
+            Chip {
+              required property int modelData
+              width: (parent.width - Style.space(4) * 4) / 5
+              text: String(modelData)
+              enabled: !root.video
+              lit: root.fade && !root.fade.opaque && root.fade.level === modelData
+              onClicked: root.setLevel(modelData)
+            }
+          }
+        }
+
+        // What a window that opens next will get: set by ALL, cleared by ALL SOLID.
+        Caption {
+          text: root.fade && root.fade.defaultLevel > 0
+            ? "NEW WINDOWS OPEN AT " + root.fade.defaultLevel + "%"
+            : "NEW WINDOWS OPEN SOLID  ·  ALL SETS THEM TOO"
+          color: root.fade && root.fade.defaultLevel > 0 ? root.accent : root.dim
+        }
+        Row {
+          width: parent.width
+          spacing: Style.space(4)
+          Chip {
+            width: (parent.width - Style.space(4) * 2) / 3
+            text: "BORDERLESS"
+            lit: root.fade && root.fade.globalBorderless
+            onClicked: if (root.fade) { root.send(root.fadeId, "borderlessall"); var c = Object.assign({}, root.fade); c.globalBorderless = !c.globalBorderless; root.fade = c }
+          }
+          Chip {
+            width: (parent.width - Style.space(4) * 2) / 3
+            // Applies to every open window and to windows opened afterwards.
+            text: "ALL " + (root.fade ? root.fade.level : 100)
+            lit: root.fade && root.fade.defaultLevel > 0 && root.fade.defaultLevel === root.fade.level
+            onClicked: if (root.fade) {
+              root.send(root.fadeId, "all", root.fade.level)
+              var c = Object.assign({}, root.fade); c.defaultLevel = c.level >= 100 ? 0 : c.level; root.fade = c
+            }
+          }
+          Chip {
+            width: (parent.width - Style.space(4) * 2) / 3
+            text: "ALL SOLID"
+            onClicked: {
+              root.send(root.fadeId, "clear")
+              if (root.fade) { var c = Object.assign({}, root.fade); c.defaultLevel = 0; c.level = 100; root.fade = c }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------- components
+  // HUD-style section head: spaced caps, a faint index on the right.
+  component SectionHead: Item {
+    property string title: ""
+    property string index: ""
+    width: parent ? parent.width : 0
+    implicitHeight: headLabel.implicitHeight
+    Text {
+      id: headLabel
+      textFormat: Text.PlainText
+      text: parent.title
+      color: root.dim
+      font.family: root.face
+      font.pixelSize: Style.font.caption - 2
+      font.letterSpacing: 2.5
+    }
+    Text {
+      anchors.right: parent.right
+      anchors.verticalCenter: headLabel.verticalCenter
+      textFormat: Text.PlainText
+      text: parent.index
+      color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.55)
+      font.family: root.face
+      font.pixelSize: Style.font.caption - 2
+      font.letterSpacing: 1.5
+    }
+  }
+
+  // One joined control with a lit segment.
+  component Segmented: Rectangle {
+    id: seg
+    property var options: []
+    property string current: ""
+    signal picked(string name)
+    width: parent ? parent.width : 0
+    implicitHeight: Style.space(20)
+    radius: Style.space(3)
+    color: "transparent"
+    border.width: 1
+    border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
+    Row {
+      anchors.fill: parent
+      anchors.margins: 1
+      Repeater {
+        model: seg.options
+        Rectangle {
+          id: part
+          required property string modelData
+          required property int index
+          readonly property bool lit: seg.current === modelData
+          width: (seg.width - 2) / seg.options.length
+          height: parent.height
+          radius: Style.space(2)
+          color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.16)
+            : (partMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent")
+          border.width: lit ? 1 : 0
+          border.color: root.accent
+          Rectangle {   // hairline divider between unlit neighbors
+            visible: part.index > 0 && !part.lit && seg.current !== seg.options[part.index - 1]
+            width: 1; height: parent.height * 0.5
+            anchors.verticalCenter: parent.verticalCenter
+            color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.18)
+          }
+          Text {
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: part.modelData.toUpperCase()
+            color: part.lit ? root.accent : root.ink
+            font.family: root.face
+            font.pixelSize: Style.font.caption - 1
+            font.letterSpacing: 1
+            font.bold: part.lit
+          }
+          MouseArea {
+            id: partMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: seg.picked(part.modelData)
+          }
+        }
+      }
+    }
+  }
+
+  component Caption: Text {
+    width: parent ? parent.width : 0
+    textFormat: Text.PlainText
+    color: root.dim
+    font.family: root.face
+    font.pixelSize: Style.font.caption - 1
+    font.letterSpacing: 1.5
+    elide: Text.ElideRight
+  }
+
+  // A hairline that fades out at both ends, in the dot color.
+  component GlowLine: Rectangle {
+    width: parent ? parent.width : 0
+    height: 1
+    gradient: Gradient {
+      orientation: Gradient.Horizontal
+      GradientStop { position: 0.0; color: "transparent" }
+      GradientStop { position: 0.5; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.55) }
+      GradientStop { position: 1.0; color: "transparent" }
+    }
+  }
+
+  // label | slider | value, on one line.
+  component SliderRow: Item {
+    id: sliderRow
+    property string label: ""
+    property string valueText: ""
+    default property alias content: slot.data
+    width: parent ? parent.width : 0
+    implicitHeight: Style.space(18)
+    Text {
+      id: rowLabel
+      width: root.labelWidth
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: sliderRow.label
+      color: root.ink
+      font.family: root.face
+      font.pixelSize: Style.font.caption - 1
+      font.letterSpacing: 1.2
+      elide: Text.ElideRight
+    }
+    Item {
+      id: slot
+      anchors.left: rowLabel.right
+      anchors.right: rowValue.left
+      anchors.leftMargin: Style.space(6)
+      anchors.rightMargin: Style.space(6)
+      height: parent.height
+    }
+    Text {
+      id: rowValue
+      width: root.valueWidth
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      horizontalAlignment: Text.AlignRight
+      textFormat: Text.PlainText
+      text: sliderRow.valueText
+      color: root.accent
+      font.family: root.face
+      font.pixelSize: Style.font.caption - 1
+      font.bold: true
+    }
+  }
+
+  // A small outlined chip: lit outline and text when on, glow on hover.
+  component Chip: Rectangle {
+    id: chip
+    property string text: ""
+    property bool lit: false
+    signal clicked()
+    implicitHeight: Style.space(20)
+    radius: Style.space(3)
+    color: chip.lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
+      : (chipMouse.containsMouse && chip.enabled ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.08) : "transparent")
+    border.width: 1
+    border.color: chip.lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, chipMouse.containsMouse ? 0.45 : 0.22)
+    opacity: chip.enabled ? 1 : 0.35
+    Text {
+      anchors.centerIn: parent
+      width: parent.width - Style.space(6)
+      horizontalAlignment: Text.AlignHCenter
+      textFormat: Text.PlainText
+      text: chip.text
+      color: chip.lit ? root.accent : root.ink
+      font.family: root.face
+      font.pixelSize: Style.font.caption - 1
+      font.letterSpacing: 1
+      font.bold: chip.lit
+      elide: Text.ElideRight
+    }
+    MouseArea {
+      id: chipMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      enabled: chip.enabled
+      cursorShape: Qt.PointingHandCursor
+      onClicked: chip.clicked()
+    }
+  }
+}

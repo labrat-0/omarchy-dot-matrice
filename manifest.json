@@ -2,14 +2,31 @@
   "schemaVersion": 1,
   "id": "io.github.labrat-0.dot-matrice",
   "name": "Dot Matrice",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "mick 'labrat' donahue",
   "license": "MIT",
-  "description": "Live dot-grid wallpaper for the Dot Matrice theme: the dots glow and part around your cursor, then settle back. Idle when the mouse is still.",
+  "description": "Live dot-grid wallpaper for the Dot Matrice theme with its own bar panel: pick colors, density, brightness and the neon cursor trail, and (with OmaFade) window opacity, all in one place. Idle when the mouse is still.",
   "kinds": [
-    "service"
+    "service",
+    "bar-widget"
   ],
   "entryPoints": {
-    "service": "Service.qml"
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Dot Matrice",
+    "description": "Dots and window transparency in one panel.",
+    "category": "Appearance",
+    "allowMultiple": false,
+    "defaultSection": "centerEnd",
+    "defaults": {
+      "dotBrightness": 1,
+      "dotGlowStrength": 0.5,
+      "dotGlow": 0.25,
+      "dotWaves": 0,
+      "dotDensity": "normal",
+      "dotWorkspaceColors": false
+    }
   }
 }

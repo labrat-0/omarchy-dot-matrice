@@ -11,7 +11,13 @@
 
 # Dot Matrice
 
-A live wallpaper for the [Dot Matrice](https://github.com/labrat-0/omarchy-dot-matrice-theme) Omarchy theme.
+A live wallpaper for the [Dot Matrice](https://github.com/labrat-0/omarchy-dot-matrice-theme) Omarchy theme,
+with its own bar panel for colors, brightness, the cursor trail and, with
+[OmaFade](https://github.com/labrat-0/omarchy-omafade), see-through windows.
+
+<p align="center"><img src="in-action.webp" alt="Dot Matrice in use: an editor and a browser at 70% opacity with the dot grid glowing through them, the cursor trail, and the Dot Matrice panel in teal" width="760"></p>
+
+[Watch the 40-second reel (in-action.mp4)](in-action.mp4)
 
 A still, straight grid of soft dots covers the desktop. Move the mouse and the dots near the
 cursor step aside, and a slim streak of lit dots trails behind it and fades like smoke. Rest the pointer for a
@@ -20,7 +26,7 @@ turn waves on.
 
 ![Dot Matrice: a slim neon trail of dots follows the cursor and fades like smoke, shown in teal and purple](demo.webp)
 
-[Watch the full-quality clip (demo.mp4)](demo.mp4)
+[Watch the trail clip (demo.mp4)](demo.mp4)
 
 ## Install
 
@@ -31,6 +37,12 @@ Install both:
 omarchy theme install https://github.com/labrat-0/omarchy-dot-matrice-theme
 omarchy plugin add https://github.com/labrat-0/omarchy-dot-matrice.git --enable
 omarchy theme set "Dot Matrice"
+```
+
+For the window controls in the panel, add OmaFade too (optional):
+
+```bash
+omarchy plugin add https://github.com/labrat-0/omarchy-omafade.git --enable
 ```
 
 The wallpaper shows only while Dot Matrice is the active theme. Switch to any other theme and it
@@ -44,9 +56,28 @@ switcher (`Super + Ctrl + W`) and the live dots take that color. Backgrounds you
 keep the dots white unless their file name ends in one of those color names
 (for example `12-rose.jpg`).
 
+## The panel
+
+Click the palette icon in the bar (the dots in your current color).
+
+<p align="center"><img src="panel-demo.webp" alt="The Dot Matrice panel switching colors: the dot clusters, the panel accent and the whole wallpaper change together" width="420"></p>
+
+- **Dots:** colors as dot clusters (hover one to preview it on the wallpaper, click to keep
+  it), density (fine, normal, wide), color per workspace, and sliders for brightness, the trail
+  glow and its size, and waves. The ANIMATIONS button switches Omarchy's animations, which waves
+  follow.
+- **Window** (needs OmaFade): opacity of the focused window with presets, ALL to set every
+  window and every new one to that level, BORDERLESS, and ALL SOLID. Video apps and sites always
+  stay solid. Without OmaFade this section is greyed out.
+
+Sliders follow the mouse and the scroll wheel; right-click one to reset it. The panel saves its
+settings in its own bar entry in `~/.config/omarchy/shell.json` and puts them back when the shell
+starts. It talks to the wallpaper and to OmaFade through their command targets, with a deadline
+on every command, and uses no network.
+
 ## Settings
 
-Everything below can be changed live, from [OmaDots](#omadots) or the command line:
+Everything below can be changed live, from [the panel](#the-panel) or the command line:
 
 | Setting | Values | Default |
 |---|---|---|
@@ -69,7 +100,7 @@ omarchy-shell io.github.labrat-0.dot-matrice setColor teal      # switches the t
 ```
 
 Out-of-range values are clamped and anything else is ignored. The plugin itself keeps no
-settings file: values set here last until the shell restarts. OmaDots saves its own copy and
+settings file: values set here last until the shell restarts. The panel saves its own copy and
 puts them back when the shell starts.
 
 **Brightness** works like a backlight for the wallpaper: the grid and the trail are dimmed
@@ -80,12 +111,6 @@ are off they stay off. The cursor effects are not animations in that sense and a
 
 **Color per workspace** gives workspace 1 the theme's color, workspace 2 the next color in
 the palette, and so on; each monitor shows its own workspace's color.
-
-### OmaDots
-
-[OmaDots](https://github.com/labrat-0) is a companion bar panel for all of these, plus
-[OmaFade](https://github.com/labrat-0/omarchy-omafade)'s window opacity and Omarchy's animations
-switch, in one place.
 
 ## Performance
 
@@ -106,7 +131,7 @@ omarchy-shell io.github.labrat-0.dot-matrice status
 ```
 
 shows whether the theme is detected, the current background and dot color. If the wallpaper
-service reloads on its own (for example after editing its files) while OmaDots keeps running,
+service reloads on its own (for example after editing its files) while the panel keeps running,
 saved settings come back on the next shell restart (`omarchy restart shell`).
 
 The shader source is `shaders/dotfield.frag`. After editing it, rebuild the compiled copy:
