@@ -97,7 +97,7 @@ Item {
 
   // The pointer's recent path for the meteor trail: up to twelve points,
   // newest first, each at least 8 px from the previous one, kept for trailMs.
-  readonly property int trailMs: 1100
+  readonly property int trailMs: 550
   property var trail: []
   function noteTrail(x, y, t) {
     var last = trail.length ? trail[0] : null
