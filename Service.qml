@@ -132,6 +132,10 @@ Item {
   property real brightness: 2.6
   property real glow: 0.35
   property real waves: 0
+  // Grid density: fine (5 px), normal (7 px, the original), wide (10 px).
+  property string density: "normal"
+  readonly property var densities: ({ "fine": 5, "normal": 7, "wide": 10 })
+  readonly property real spacing: densities[density] || 7
   readonly property bool animationsOn: Style.duration(1000) > 0
   readonly property real wavesNow: animationsOn ? waves : 0
 
@@ -142,7 +146,7 @@ Item {
   }
 
   function settingsJson() {
-    return JSON.stringify({ brightness: root.brightness, glow: root.glow, waves: root.waves,
+    return JSON.stringify({ brightness: root.brightness, glow: root.glow, waves: root.waves, density: root.density,
       animationsOn: root.animationsOn, color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -188,6 +192,7 @@ Item {
     function setGlow(value: string): string { root.glow = root.clampNumber(value, 0, 1, root.glow); return root.settingsJson() }
     function setWaves(value: string): string { root.waves = root.clampNumber(value, 0, 1, root.waves); return root.settingsJson() }
     function setColor(name: string): string { return root.setColor(name) }
+    function setDensity(name: string): string { if (root.densities[name]) root.density = name; return root.settingsJson() }
   }
 
   Variants {
@@ -221,6 +226,7 @@ Item {
         anchors.fill: parent
         property real intensity: root.brightness
         property real glow: root.glow
+        property real spacing: root.spacing
         property real time: 0
         property real dpr: win.modelData && win.modelData.devicePixelRatio > 0 ? win.modelData.devicePixelRatio : 1
         property size size: Qt.size(width, height)

@@ -23,6 +23,7 @@ layout(std140, binding = 0) uniform buf {
   float waves;      // 0..1, how much the waves and breathing change brightness
   float heat;       // 0..1, bloom around a resting pointer (dots light up in full colour)
   float glow;       // 0..1, size and strength of the soft neon halo around the pointer
+  float spacing;    // grid pitch in logical px (5 fine, 7 normal, 10 wide)
   vec2 size;        // item size, logical px
   vec2 mouse;       // pointer position in the item, logical px, top-left origin
   vec4 tint;        // the one dot colour (monochrome)
@@ -35,11 +36,11 @@ float hash(vec2 p) {
 }
 
 void main() {
-  float gap = 7.0;
+  float gap = clamp(spacing, 4.0, 14.0);
   vec2 s = qt_TexCoord0 * size;             // logical px, top-left origin
   vec2 cell = floor(s / gap);
   vec2 d1 = vec2(0.94, 0.34), d2 = vec2(-0.51, 0.86), d3 = vec2(-0.89, -0.45);
-  float r = 0.75 * dpr;                     // dot radius, device px
+  float r = 0.75 * (gap / 7.0) * dpr;      // dot radius, device px (scales with the pitch)
   float sg = max(0.48, r * 0.6);
   float edge = min(1.0, r * r / (sg * sg) * 0.8);
   float best = 0.0;
