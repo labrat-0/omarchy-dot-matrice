@@ -23,7 +23,8 @@ layout(std140, binding = 0) uniform buf {
   float sway;       // 0..1, how far the waves move the dots (0 = a straight grid)
   float waves;      // 0..1, how much the waves and breathing change brightness
   float heat;       // 0..1, bloom around a resting pointer (dots light up in full colour)
-  float glow;       // 0..1, size and strength of the soft neon halo around the pointer
+  float glow;       // 0..1, size of the soft neon halo around the pointer
+  float glowStrength; // 0..1, how bright that halo is (0 = off)
   float spacing;    // grid pitch in logical px (5 fine, 7 normal, 10 wide)
   vec2 size;        // item size, logical px
   vec2 mouse;       // pointer position in the item, logical px, top-left origin
@@ -86,14 +87,15 @@ void main() {
   }
 
   // Neon halo: a soft light in the dot colour under the pointer, present while
-  // it moves (mouseK) and, more faintly, where it rests (heat). Off at glow 0.
+  // it moves (mouseK) and, more faintly, where it rests (heat). `glow` sets its
+  // size and `glowStrength` its brightness; off at strength 0.
   float halo = 0.0;
-  if (glow > 0.001) {
+  if (glowStrength > 0.001) {
     float present = max(mouseK, heat * 0.7);
     if (present > 0.001) {
-      float hr = 36.0 + 110.0 * glow;                 // logical px
+      float hr = 30.0 + 150.0 * glow;                 // logical px
       float dh = length(s - mouse);
-      halo = present * (0.10 + 0.22 * glow) * exp(-dh * dh / (2.0 * hr * hr));
+      halo = present * (0.04 + 0.40 * glowStrength) * exp(-dh * dh / (2.0 * hr * hr));
     }
   }
 

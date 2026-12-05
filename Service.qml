@@ -133,7 +133,8 @@ Item {
   // waves: slow rolling waves (0 = still grid). Waves only run while Omarchy
   // animations are on, and they make the wallpaper redraw continuously.
   property real brightness: 2.6
-  property real glow: 0.35
+  property real glow: 0.35          // halo size
+  property real glowStrength: 0.35  // halo brightness (0 = off)
   property real waves: 0
   // Grid density: fine (5 px), normal (7 px, the original), wide (10 px).
   property string density: "normal"
@@ -160,7 +161,7 @@ Item {
   }
 
   function settingsJson() {
-    return JSON.stringify({ brightness: root.brightness, glow: root.glow, waves: root.waves, density: root.density,
+    return JSON.stringify({ brightness: root.brightness, glow: root.glow, glowStrength: root.glowStrength, waves: root.waves, density: root.density,
       workspaceColors: root.workspaceColors,
       animationsOn: root.animationsOn, color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
@@ -205,6 +206,7 @@ Item {
     function settings(): string { return root.settingsJson() }
     function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.5, 5, root.brightness); return root.settingsJson() }
     function setGlow(value: string): string { root.glow = root.clampNumber(value, 0, 1, root.glow); return root.settingsJson() }
+    function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
     function setWaves(value: string): string { root.waves = root.clampNumber(value, 0, 1, root.waves); return root.settingsJson() }
     function setColor(name: string): string { return root.setColor(name) }
     function setDensity(name: string): string { if (root.densities[name]) root.density = name; return root.settingsJson() }
@@ -242,6 +244,7 @@ Item {
         anchors.fill: parent
         property real intensity: root.brightness
         property real glow: root.glow
+        property real glowStrength: root.glowStrength
         property real spacing: root.spacing
         property real time: 0
         property real dpr: win.modelData && win.modelData.devicePixelRatio > 0 ? win.modelData.devicePixelRatio : 1
