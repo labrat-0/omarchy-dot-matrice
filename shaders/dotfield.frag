@@ -24,34 +24,10 @@ layout(std140, binding = 0) uniform buf {
   float heat;       // 0..1, bloom around a resting pointer (dots light up in full colour)
   float glow;       // 0..1, size and strength of the soft neon halo around the pointer
   float spacing;    // grid pitch in logical px (5 fine, 7 normal, 10 wide)
-  float clockOn;    // 0 or 1: draw the time in the grid
-  float clockScale; // grid cells per font pixel
-  float clockAlpha; // how bright a clock dot is (before intensity)
-  vec2 clockOrigin; // top-left grid cell of the clock
-  vec4 clockDigits; // HHMM, one digit per component (-1 hides a digit)
   vec2 size;        // item size, logical px
   vec2 mouse;       // pointer position in the item, logical px, top-left origin
   vec4 tint;        // the one dot colour (monochrome)
 };
-
-// 3x5 digits, bit (row * 3 + column) set where a font pixel is lit.
-const int FONT[10] = int[10](31599, 29850, 29671, 31207, 18925, 31183, 31695, 18727, 31727, 31215);
-
-// Whether grid cell c is lit by the clock: H H : M M, each digit 3 font px
-// wide with a 1 px gap, the colon one column, 17 x 5 font px in all.
-bool clockLit(vec2 c) {
-  if (clockOn < 0.5) return false;
-  vec2 f = floor((c - clockOrigin) / clockScale);
-  if (f.x < 0.0 || f.y < 0.0 || f.x > 16.0 || f.y > 4.0) return false;
-  int x = int(f.x), y = int(f.y);
-  if (x == 8) return y == 1 || y == 3;                     // colon
-  int slot = x < 8 ? x / 4 : 2 + (x - 9) / 4;              // which digit
-  int col = x < 8 ? x - slot * 4 : (x - 9) - (slot - 2) * 4;
-  if (col > 2) return false;                               // gap between digits
-  float d = clockDigits[slot];
-  if (d < 0.0) return false;
-  return ((FONT[int(d)] >> (y * 3 + col)) & 1) == 1;
-}
 
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -86,8 +62,6 @@ void main() {
       vec2 ripple = vec2(-d1.y, d1.x) * 0.5 * sin(p1) + vec2(-d2.y, d2.x) * 0.35 * sin(p2)
                   + vec2(-d3.y, d3.x) * 0.25 * sin(p3);
       vec2 pos = s0 + (drift * 0.6 + ripple) * 3.5 * sway;
-      bool lit = clockLit(c);
-      if (lit) a = max(a, clockAlpha);
       float rnd = hash(c);
       a *= 1.0 - waves * (0.1 - 0.1 * sin(time * (0.7 + rnd * 0.9) + rnd * 40.0));
 
@@ -105,8 +79,7 @@ void main() {
       }
 
       float px = length(s - pos) * dpr;
-      float sgc = lit ? sg * 1.4 : sg;           // clock dots are a little larger
-      float k = exp(-px * px / (2.0 * sgc * sgc)) * edge;
+      float k = exp(-px * px / (2.0 * sg * sg)) * edge;
       best = max(best, a * k);
     }
   }

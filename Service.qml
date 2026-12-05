@@ -150,31 +150,6 @@ Item {
     return palette[keys[(start + n - 1) % keys.length]]
   }
 
-  // Dot-matrix clock drawn by the grid: off, "center" or "corner"; 24 or 12 h.
-  property string clockMode: "off"
-  property bool clock24: true
-  property var clockDigits: Qt.vector4d(-1, -1, -1, -1)
-  function updateClock() {
-    var now = new Date()
-    var h = now.getHours()
-    if (!clock24) h = h % 12 === 0 ? 12 : h % 12
-    var m = now.getMinutes()
-    var h1 = Math.floor(h / 10)
-    // A leading zero is hidden on the 12-hour clock (9:41, not 09:41).
-    clockDigits = Qt.vector4d(!clock24 && h1 === 0 ? -1 : h1, h % 10, Math.floor(m / 10), m % 10)
-  }
-  onClock24Changed: updateClock()
-  Timer {
-    interval: 1000
-    repeat: true
-    running: root.clockMode !== "off" && root.themeActive
-    triggeredOnStart: true
-    property int lastMinute: -1
-    onTriggered: {
-      var m = new Date().getMinutes()
-      if (m !== lastMinute) { lastMinute = m; root.updateClock() }
-    }
-  }
   readonly property bool animationsOn: Style.duration(1000) > 0
   readonly property real wavesNow: animationsOn ? waves : 0
 
@@ -186,7 +161,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glow: root.glow, waves: root.waves, density: root.density,
-      clock: root.clockMode, clock24: root.clock24, workspaceColors: root.workspaceColors,
+      workspaceColors: root.workspaceColors,
       animationsOn: root.animationsOn, color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -233,8 +208,6 @@ Item {
     function setWaves(value: string): string { root.waves = root.clampNumber(value, 0, 1, root.waves); return root.settingsJson() }
     function setColor(name: string): string { return root.setColor(name) }
     function setDensity(name: string): string { if (root.densities[name]) root.density = name; return root.settingsJson() }
-    function setClock(mode: string): string { if (["off", "center", "corner"].indexOf(mode) >= 0) root.clockMode = mode; return root.settingsJson() }
-    function setClockFormat(hours: string): string { if (hours === "12" || hours === "24") root.clock24 = hours === "24"; return root.settingsJson() }
     function setWorkspaceColors(state: string): string { if (state === "on" || state === "off") root.workspaceColors = state === "on"; return root.settingsJson() }
   }
 
@@ -286,17 +259,6 @@ Item {
         // while the mouse is still, and so stay on even when Omarchy animations are off.
         Behavior on heat { NumberAnimation { duration: field.heat < 0.5 ? 900 : 300; easing.type: Easing.OutCubic } }
         property color tint: root.workspaceColors && win.workspace ? root.colorForWorkspace(win.workspace.id) : root.dotColor
-        // The clock: 17 x 5 font px of `clockScale` cells each, centred a
-        // little above the middle, or in the top-right corner below the bar.
-        readonly property real cols: Math.floor(width / spacing)
-        readonly property real rows: Math.floor(height / spacing)
-        property real clockOn: root.clockMode !== "off" ? 1 : 0
-        property real clockScale: spacing >= 10 ? 2 : (spacing <= 5 ? 4 : 3)
-        property real clockAlpha: 0.42
-        property vector4d clockDigits: root.clockDigits
-        property point clockOrigin: root.clockMode === "corner"
-          ? Qt.point(cols - 17 * clockScale - Math.round(40 / spacing), Math.round(56 / spacing))
-          : Qt.point(Math.floor((cols - 17 * clockScale) / 2), Math.floor(rows * 0.30))
         fragmentShader: Qt.resolvedUrl("shaders/dotfield.frag.qsb")
 
         Behavior on mouseK { NumberAnimation { duration: field.mouseK > 0.5 ? 450 : 160; easing.type: Easing.OutCubic } }
