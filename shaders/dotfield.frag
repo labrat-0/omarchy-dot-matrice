@@ -86,7 +86,7 @@ void main() {
   // Near the pointer dots can be pushed up to ~3 cells, so search wider there.
   bool nearMouse = mouseK > 0.001 && length(s - mouse) < pushR + 3.0 * gap;
   // Trail width: `glow` (the size slider) sets it, `glowStrength` how bright.
-  float coreR = 4.0 + 16.0 * glow;                    // trail half-width, logical px
+  float coreR = 2.5 + 10.0 * glow;                    // trail half-width, logical px
 
   for (int j = -3; j <= 3; j++) {
     for (int i = -3; i <= 3; i++) {
