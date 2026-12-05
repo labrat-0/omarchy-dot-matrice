@@ -147,15 +147,5 @@ void main() {
 
   float alpha = clamp(best * intensity * qt_Opacity, 0.0, 1.0);
   vec3 color = mix(tint.rgb, vec3(1.0), 0.55 * clamp(bestLit, 0.0, 1.0));
-  // Nano-glow: a tiny, intense neon halo around the head, so the pointer
-  // reads from across the room. Only while the pointer moves.
-  if (glowStrength > 0.001 && mouseK > 0.001) {
-    vec2 dg = s - mouse;
-    float g = mouseK * glowStrength * 0.65 * exp(-dot(dg, dg) / (2.0 * headR * headR * 2.2));
-    vec3 neon = mix(tint.rgb, vec3(1.0), 0.35);
-    float outA = alpha + g * (1.0 - alpha);
-    color = (color * alpha + neon * g * (1.0 - alpha)) / max(0.001, outA);
-    alpha = outA;
-  }
   fragColor = vec4(color * alpha, alpha);
 }
