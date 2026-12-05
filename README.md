@@ -15,7 +15,7 @@ A live wallpaper for the [Dot Matrice](https://github.com/labrat-0/omarchy-dot-m
 
 A still, straight grid of soft dots covers the desktop. Move the mouse and the dots near the
 cursor step aside, and a slim streak of lit dots trails behind it and fades like smoke. Rest the pointer for a
-moment and the dots around it bloom into the theme's colour. Nothing moves on its own unless you
+moment and the dots around it bloom into the theme's color. Nothing moves on its own unless you
 turn waves on.
 
 ![Dot Matrice: the dots part around the cursor](demo.webp)
@@ -24,7 +24,7 @@ turn waves on.
 
 ## Install
 
-The plugin draws the wallpaper; the theme supplies the colours and picks the dot colour.
+The plugin draws the wallpaper; the theme supplies the colors and picks the dot color.
 Install both:
 
 ```bash
@@ -36,12 +36,12 @@ omarchy theme set "Dot Matrice"
 The wallpaper shows only while Dot Matrice is the active theme. Switch to any other theme and it
 gets out of the way; your normal background comes back.
 
-## Dot colours
+## Dot colors
 
-Each of the theme's backgrounds is a still frame of the grid in one colour: white, ice blue, sage,
+Each of the theme's backgrounds is a still frame of the grid in one color: white, ice blue, sage,
 amber, soft violet, purple, rose, teal, mint, coral and steel. Pick one with the background
-switcher (`Super + Ctrl + W`) and the live dots take that colour. Backgrounds you add yourself
-keep the dots white unless their file name ends in one of those colour names
+switcher (`Super + Ctrl + W`) and the live dots take that color. Backgrounds you add yourself
+keep the dots white unless their file name ends in one of those color names
 (for example `12-rose.jpg`).
 
 ## Settings
@@ -55,7 +55,7 @@ Everything below can be changed live, from [OmaDots](#omadots) or the command li
 | Trail width | `0` to `1` | `0.25` |
 | Density | `fine` (5 px), `normal` (7 px), `wide` (10 px) | `normal` |
 | Waves | `0` (still) to `1` | `0` |
-| Colour per workspace | `on`, `off` | `off` |
+| Color per workspace | `on`, `off` | `off` |
 
 ```bash
 omarchy-shell io.github.labrat-0.dot-matrice settings          # all of the above, as JSON
@@ -78,8 +78,8 @@ together, so the trail stays just as distinct at any level.
 **Waves** follow Omarchy's animations setting (`omarchy toggle animations`): while animations
 are off they stay off. The cursor effects are not animations in that sense and always work.
 
-**Colour per workspace** gives workspace 1 the theme's colour, workspace 2 the next colour in
-the palette, and so on; each monitor shows its own workspace's colour.
+**Color per workspace** gives workspace 1 the theme's color, workspace 2 the next color in
+the palette, and so on; each monitor shows its own workspace's color.
 
 ### OmaDots
 
@@ -95,7 +95,7 @@ Waves are the exception: while they are above zero the wallpaper redraws continu
 
 ## Works with OmaFade
 
-The current dot colour is written to `$XDG_RUNTIME_DIR/dot-matrice-color` (your private,
+The current dot color is written to `$XDG_RUNTIME_DIR/dot-matrice-color` (your private,
 per-session runtime folder; empty under other themes). It is the only file the plugin writes. [OmaFade](https://github.com/labrat-0/omarchy-omafade) reads it so its popup's dot
 backdrop matches your desktop. Other widgets are welcome to read it too.
 
@@ -105,7 +105,7 @@ backdrop matches your desktop. Other widgets are welcome to read it too.
 omarchy-shell io.github.labrat-0.dot-matrice status
 ```
 
-shows whether the theme is detected, the current background and dot colour. If the wallpaper
+shows whether the theme is detected, the current background and dot color. If the wallpaper
 service reloads on its own (for example after editing its files) while OmaDots keeps running,
 saved settings come back on the next shell restart (`omarchy restart shell`).
 

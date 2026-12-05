@@ -22,7 +22,7 @@ layout(std140, binding = 0) uniform buf {
   float mouseK;     // 0..1, how present the pointer is (eases in on move, out after)
   float sway;       // 0..1, how far the waves move the dots (0 = a straight grid)
   float waves;      // 0..1, how much the waves and breathing change brightness
-  float heat;       // 0..1, bloom around a resting pointer (dots light up in full colour)
+  float heat;       // 0..1, bloom around a resting pointer (dots light up in full color)
   float glow;       // 0..1, width of the pointer trail glow
   float glowStrength; // 0..1, how bright the trail glow is (0 = off)
   float level;      // 0.2..1, master brightness: scales grid and effects together
@@ -39,7 +39,7 @@ layout(std140, binding = 0) uniform buf {
   float spacing;    // grid pitch in logical px (5 fine, 7 normal, 10 wide)
   vec2 size;        // item size, logical px
   vec2 mouse;       // pointer position in the item, logical px, top-left origin
-  vec4 tint;        // the one dot colour (monochrome)
+  vec4 tint;        // the one dot color (monochrome)
 };
 
 // The pointer's trail at s0, like smoke behind a meteor: x = how lit, y = how
@@ -113,7 +113,7 @@ void main() {
         if (dd < pushR && dd > 0.001) { float f = 1.0 - dd / pushR; pos += dm / dd * f * f * pushAmt * mouseK; }
       }
       // The glow is the dots themselves: along the pointer's trail they light
-      // toward full colour, broken up like a scan line (every other row
+      // toward full color, broken up like a scan line (every other row
       // dimmer, a little variation per dot) instead of a smooth round haze.
       // Lit dots also grow and run white-hot at the core, so the trail still
       // reads when the dots are already bright.
@@ -130,7 +130,7 @@ void main() {
         }
         a += (0.98 - a) * litScan;
       }
-      // Where the pointer rests a moment, the dots around it bloom into their colour.
+      // Where the pointer rests a moment, the dots around it bloom into their color.
       if (heat > 0.001) {
         float dh = length(s0 - mouse);
         float fall = max(0.0, 1.0 - dh / 150.0);

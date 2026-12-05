@@ -24,8 +24,8 @@ Item {
   readonly property string themeSlug: "dot-matrice"
   readonly property bool themeActive: String(themeFile.text()).trim() === themeSlug
 
-  // The dot colour follows the selected theme background: each background is
-  // named for its colour (01-white.png ... 11-steel.png). Omarchy replaces the
+  // The dot color follows the selected theme background: each background is
+  // named for its color (01-white.png ... 11-steel.png). Omarchy replaces the
   // `background` link when you switch, so watching its folder (no polling)
   // tells us to read the link again.
   readonly property var palette: ({
@@ -34,10 +34,21 @@ Item {
     "mint": "#6dffc9", "coral": "#ff7a5c", "steel": "#8fb4e8"
   })
   property string backgroundPath: ""
-  readonly property string dotColor: {
+  readonly property string chosenColor: {
     var m = /\/\d+-([a-z-]+)\.[a-z]+$/.exec(backgroundPath)
     return m && palette[m[1]] ? palette[m[1]] : palette["white"]
   }
+  // A preview shows another palette color on the live dots without touching
+  // the theme background (OmaDots sets it while a swatch is hovered). It
+  // clears itself unless refreshed, so it can never get stuck.
+  property string previewName: ""
+  readonly property string dotColor: previewName !== "" && palette[previewName] ? palette[previewName] : chosenColor
+  function setPreview(name) {
+    name = String(name || "")
+    previewName = palette[name] ? name : ""
+    if (previewName !== "") previewExpiry.restart(); else previewExpiry.stop()
+  }
+  Timer { id: previewExpiry; interval: 4000; onTriggered: root.previewName = "" }
   readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy/current"
 
   Process {
@@ -70,14 +81,14 @@ Item {
   }
   Component.onCompleted: refreshBackground()
 
-  // Share the dot colour so other widgets can match it (OmaFade's popup does).
+  // Share the dot color so other widgets can match it (OmaFade's popup does).
   // Empty while another theme is active, so they fall back to their own tint.
   // It lives in the per-user runtime directory, which is owner-only (0700) and
   // never shared, so no other account can plant a link in its place; nothing
   // is written when that directory is unknown. Only "#rrggbb" ever goes in.
   readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
-  // With workspace colours on, panels follow the focused workspace's colour.
-  readonly property string focusedColor: workspaceColors && Hyprland.focusedWorkspace
+  // With workspace colors on, panels follow the focused workspace's color.
+  readonly property string focusedColor: previewName === "" && workspaceColors && Hyprland.focusedWorkspace
     ? colorForWorkspace(Hyprland.focusedWorkspace.id) : dotColor
   readonly property string sharedColor: themeActive && backgroundPath !== "" && /^#[0-9a-f]{6}$/.test(focusedColor) ? focusedColor : ""
   onSharedColorChanged: if (runtimeDir.charAt(0) === "/") colorFile.setText(sharedColor + "\n")
@@ -160,8 +171,8 @@ Item {
   readonly property var densities: ({ "fine": 5, "normal": 7, "wide": 10 })
   readonly property real spacing: densities[density] || 7
 
-  // Per-workspace colour: workspace N takes the Nth palette colour, starting
-  // from the theme's current colour, so workspace 1 keeps today's look.
+  // Per-workspace color: workspace N takes the Nth palette color, starting
+  // from the theme's current color, so workspace 1 keeps today's look.
   property bool workspaceColors: false
   function colorForWorkspace(id) {
     var keys = Object.keys(palette)
@@ -186,7 +197,7 @@ Item {
       palette: root.palette, themeActive: root.themeActive })
   }
 
-  // The colour is the theme's background: pick the file named for it.
+  // The color is the theme's background: pick the file named for it.
   readonly property string colorName: {
     var m = /\/\d+-([a-z-]+)\.[a-z]+$/.exec(backgroundPath)
     return m && palette[m[1]] ? m[1] : "white"
@@ -229,7 +240,8 @@ Item {
     function setDotSize(value: string): string { root.dotScale = root.clampNumber(value, 0.5, 2.5, root.dotScale); return root.settingsJson() }
     function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
     function setWaves(value: string): string { root.waves = root.clampNumber(value, 0, 1, root.waves); return root.settingsJson() }
-    function setColor(name: string): string { return root.setColor(name) }
+    function setColor(name: string): string { root.setPreview(""); return root.setColor(name) }
+    function setPreview(name: string): string { root.setPreview(name); return root.previewName || "off" }
     function setDensity(name: string): string { if (root.densities[name]) root.density = name; return root.settingsJson() }
     function setWorkspaceColors(state: string): string { if (state === "on" || state === "off") root.workspaceColors = state === "on"; return root.settingsJson() }
   }
@@ -299,13 +311,14 @@ Item {
         // is above zero and Omarchy animations are on; otherwise a still grid.
         property real sway: root.wavesNow
         property real waves: root.wavesNow
-        // Bloom: once the mouse rests ~0.7 s, the dots around it light up in colour.
+        // Bloom: once the mouse rests ~0.7 s, the dots around it light up in color.
         readonly property real heatTarget: win.now - root.lastMove > 700 ? 1 : 0
         property real heat: heatTarget
         // The cursor fades are the effect itself (dots settle back), cost nothing
         // while the mouse is still, and so stay on even when Omarchy animations are off.
         Behavior on heat { NumberAnimation { duration: field.heat < 0.5 ? 900 : 300; easing.type: Easing.OutCubic } }
-        property color tint: root.workspaceColors && win.workspace ? root.colorForWorkspace(win.workspace.id) : root.dotColor
+        property color tint: root.previewName === "" && root.workspaceColors && win.workspace
+          ? root.colorForWorkspace(win.workspace.id) : root.dotColor
         fragmentShader: Qt.resolvedUrl("shaders/dotfield.frag.qsb")
 
         Behavior on mouseK { NumberAnimation { duration: field.mouseK > 0.5 ? 450 : 160; easing.type: Easing.OutCubic } }
