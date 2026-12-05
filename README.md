@@ -18,7 +18,7 @@ cursor step aside, and a slim streak of lit dots trails behind it and fades like
 moment and the dots around it bloom into the theme's color. Nothing moves on its own unless you
 turn waves on.
 
-![Dot Matrice: the dots part around the cursor](demo.webp)
+![Dot Matrice: a slim neon trail of dots follows the cursor and fades like smoke, shown in teal and purple](demo.webp)
 
 [Watch the full-quality clip (demo.mp4)](demo.mp4)
 
