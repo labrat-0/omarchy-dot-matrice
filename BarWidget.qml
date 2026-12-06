@@ -420,28 +420,60 @@ BarWidget {
 
         Caption { id: colorName; property string hovered: ""; text: (hovered || (root.dots ? root.dots.colorName : "")).replace(/-/g, " ").toUpperCase(); color: root.accent }
 
+        Caption { text: "DOT SPACING"; color: root.dim; topPadding: Style.space(2) }
         Segmented {
           options: ["fine", "normal", "wide"]
           current: root.dots ? root.dots.density : "normal"
           onPicked: function(name) { root.setDensity(name) }
         }
 
-        // Two switches side by side; each lights up when on, so no ON/OFF text.
+        // A briefcase icon (color per workspace) and the cursor switch; each lights up when on, so no ON/OFF text.
         Row {
           width: parent.width
           spacing: Style.space(4)
 
-          Chip {
-            width: (parent.width - Style.space(4)) / 2
-            text: "PER WORKSPACE"
-            lit: root.dots && root.dots.workspaceColors
-            onClicked: if (root.dots) root.setDotsOption("workspaceColors", "setWorkspaceColors", !root.dots.workspaceColors)
+          // Color per workspace: a dot-drawn briefcase, lit when on.
+          Rectangle {
+            id: workChip
+            width: Style.space(34)
+            implicitHeight: Style.space(20)
+            radius: Style.space(3)
+            readonly property bool lit: root.dots && root.dots.workspaceColors === true
+            color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
+              : (workMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent")
+            border.width: 1
+            border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
+            Grid {
+              anchors.centerIn: parent
+              columns: 9
+              spacing: 1
+              Repeater {
+                model: 54
+                Rectangle {
+                  readonly property int ci: index % 9
+                  readonly property int cj: Math.floor(index / 9)
+                                  readonly property bool handle: (cj === 0 && ci >= 3 && ci <= 5) || (cj === 1 && (ci === 3 || ci === 5))
+                  // body: an outline with a seam through the middle and a clasp
+                  readonly property bool body: cj >= 2 && (ci === 0 || ci === 8 || cj === 2 || cj === 5 || cj === 3 || (ci === 4 && cj === 4))
+                  width: 2; height: 2; radius: 1
+                  color: workChip.lit ? root.accent : root.ink
+                  opacity: handle || body ? 1 : 0
+                }
+              }
+            }
+            MouseArea {
+              id: workMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: if (root.dots) root.setDotsOption("workspaceColors", "setWorkspaceColors", !root.dots.workspaceColors)
+            }
           }
 
           // The dot pointer, with a little picture of it.
           Rectangle {
             id: cursorChip
-            width: (parent.width - Style.space(4)) / 2
+            width: parent.width - Style.space(34) - Style.space(4)
             implicitHeight: Style.space(20)
             radius: Style.space(3)
             readonly property bool lit: root.dots && root.dots.cursor === true
