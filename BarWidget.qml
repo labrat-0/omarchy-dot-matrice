@@ -346,8 +346,8 @@ BarWidget {
   }
 
   readonly property real wantedWidth: Style.space(375)   // the panel's width; the grid scales to whatever the popup really gives
-  readonly property int cols: 206
-  readonly property int gridRows: 166
+  readonly property int cols: 216
+  readonly property int gridRows: 194
 
   function keyReady(k) { return k === "opac" ? fadeReady : dotsReady }
   function paletteNames() { return dots && dots.palette ? Object.keys(dots.palette) : [] }
@@ -429,16 +429,20 @@ BarWidget {
   property real lockAt: 0
   property real wheelCarry: 0
   property real lastStepAt: 0
-  function wheelGesture(deltaY) {
+  // `pixels` is true for a trackpad (small pixel deltas), false for a wheel notch (120 a notch).
+  // A trackpad needs a long swipe per step, its coasting after you lift off is ignored, and
+  // steps never come faster than about 6 a second, so a swipe cannot run a dial to its end.
+  function wheelGesture(delta, pixels, coasting) {
+    if (coasting) return
     var now = Date.now()
-    if (lockRow === "" || now - lockAt > 220) { lockRow = hoverRow; wheelCarry = 0 }
+    if (lockRow === "" || now - lockAt > 250) { lockRow = hoverRow; wheelCarry = 0 }
     lockAt = now
     if (lockRow === "") return
-    wheelCarry += deltaY
-    if (Math.abs(wheelCarry) < 120) return
+    wheelCarry += delta
+    if (Math.abs(wheelCarry) < (pixels ? 90 : 120)) return
+    if (now - lastStepAt < (pixels ? 170 : 70)) { wheelCarry = 0; return }
     var d = wheelCarry > 0 ? 1 : -1
     wheelCarry = 0
-    if (now - lastStepAt < 90) return
     lastStepAt = now
     stepKey(lockRow, d)
   }
@@ -460,28 +464,28 @@ BarWidget {
 
   // Where each control lives on the grid (in cells), and how it is drawn.
   readonly property var rowDefs: [
-    { k: "color",  label: "COLOR",   x: 4,   y: 74,  kind: "palette" },
-    { k: "space",  label: "SPACING", x: 4,   y: 86,  kind: "detent" },
-    { k: "bright", label: "BRIGHT",  x: 4,   y: 98,  kind: "dial" },
-    { k: "work",   label: "WORK",    x: 4,   y: 110, kind: "switch" },
-    { k: "cursor", label: "CURSOR",  x: 106, y: 74,  kind: "switch" },
-    { k: "ptr",    label: "PTR",     x: 106, y: 86,  kind: "palette" },
-    { k: "glow",   label: "GLOW",    x: 106, y: 98,  kind: "dial" },
-    { k: "ping",   label: "PING",    x: 106, y: 110, kind: "switch" },
-    { k: "border", label: "BORDER",  x: 4,   y: 136, kind: "detent" },
-    { k: "opac",   label: "OPACITY", x: 106, y: 136, kind: "dial" }
+    { k: "color",  label: "COLOR",   x: 4,   y: 76,  kind: "palette" },
+    { k: "space",  label: "SPACING", x: 4,   y: 92,  kind: "detent" },
+    { k: "bright", label: "BRIGHT",  x: 4,   y: 108,  kind: "dial" },
+    { k: "work",   label: "WORK",    x: 4,   y: 124, kind: "switch" },
+    { k: "cursor", label: "CURSOR",  x: 114, y: 76,  kind: "switch" },
+    { k: "ptr",    label: "PTR",     x: 114, y: 92,  kind: "palette" },
+    { k: "glow",   label: "GLOW",    x: 114, y: 108,  kind: "dial" },
+    { k: "ping",   label: "PING",    x: 114, y: 124, kind: "switch" },
+    { k: "border", label: "BORDER",  x: 4,   y: 156, kind: "detent" },
+    { k: "opac",   label: "OPACITY", x: 114, y: 156, kind: "dial" }
   ]
-  readonly property int rowW: 96
-  readonly property int rowH: 12
+  readonly property int rowW: 98
+  readonly property int rowH: 14
   function rowAt(cx, cy) {
     for (var i = 0; i < rowDefs.length; i++) {
       var r = rowDefs[i]
-      if (cx >= r.x - 2 && cx <= r.x + rowW && cy >= r.y - 2 && cy <= r.y + rowH) return r
+      if (cx >= r.x - 2 && cx <= r.x + rowW && cy >= r.y - 3 && cy <= r.y + rowH - 3) return r
     }
     return null
   }
   // Where a row's meter starts, in cells from the row's left edge.
-  function meterStart(r) { return r.kind === "palette" ? (r.k === "color" ? 34 : 22) : (r.kind === "detent" ? 50 : (r.kind === "dial" ? 46 : 50)) }
+  function meterStart(r) { return r.kind === "palette" ? (r.k === "color" ? 38 : 26) : (r.kind === "detent" ? 52 : (r.kind === "dial" ? 46 : 52)) }
 
   function codeOf(name) { return String(name || "").slice(0, 3).toUpperCase() }
   function valueText(k) {
@@ -501,7 +505,7 @@ BarWidget {
     return ""
   }
 
-  property real ptrX: 150     // the picture's pointer, in cells
+  property real ptrX: 160     // the picture's pointer, in cells
   property real ptrY: 36
   property real phase: 0
   Timer {
@@ -597,7 +601,7 @@ BarWidget {
           var vtone = null
           if (ready && r.k === "color") vtone = acc
           if (ready && r.k === "ptr" && d.cursorColor !== "") vtone = d.palette[d.cursorColor]
-          text(vt, x + 94 - tw(vt), y, ready ? 3 : 1, vtone)
+          text(vt, x + 96 - tw(vt), y, ready ? 3 : 1, vtone)
           if (ready) {
             var x0 = x + root.meterStart(r)
             if (r.kind === "palette") {
@@ -621,12 +625,12 @@ BarWidget {
               block(x0, y + 2, 3, 3, on ? 3 : 1)
             }
           }
-          if (hot) brackets(x - 2, y - 2, root.rowW + 2, root.rowH + 1, 3)
+          if (hot) brackets(x - 3, y - 4, root.rowW + 4, 14, 3)
         }
 
         // The picture at the top: the wallpaper in miniature.
         function drawScope() {
-          var sx = 4, sy = 14, sw = 198, sh = 45
+          var sx = 4, sy = 14, sw = 208, sh = 45
           if (d) {
             var sp = [3, 4, 6][["fine", "normal", "wide"].indexOf(d.density)] || 4
             var other = pal((names.indexOf(d.colorName) + 4) % names.length)
@@ -665,7 +669,7 @@ BarWidget {
 
         // ---- lay everything out
         text("OMADOTS", 4, 4, 3, acc)
-        var styles = [[false, 176], [true, 190]]
+        var styles = [[false, 186], [true, 200]]
         for (var si = 0; si < 2; si++) {
           var round = styles[si][0], sxp = styles[si][1], son = root.roundDots === round
           rect(sxp - 2, 2, 11, 11, son ? 3 : 1, son ? acc : null)
@@ -676,14 +680,14 @@ BarWidget {
           } else block(sxp + 1, 4, 5, 5, son ? 3 : 2, son ? acc : null)
         }
         drawScope()
-        text("DOTS", 4, 64, 3); for (var h1 = 26; h1 < 100; h1 += 2) put(h1, 67, 1)
-        text("POINTER", 106, 64, 3); for (var h2 = 134; h2 < 202; h2 += 2) put(h2, 67, 1)
-        text("WINDOWS", 4, 126, 3); for (var h3 = 48; h3 < 202; h3 += 2) put(h3, 129, 1)
+        text("DOTS", 4, 62, 3); for (var h1 = 30; h1 < 100; h1 += 2) put(h1, 65, 1)
+        text("POINTER", 114, 62, 3); for (var h2 = 146; h2 < 212; h2 += 2) put(h2, 65, 1)
+        text("WINDOWS", 4, 142, 3); for (var h3 = 48; h3 < 212; h3 += 2) put(h3, 145, 1)
         for (var ri = 0; ri < root.rowDefs.length; ri++) drawRow(root.rowDefs[ri])
-        block(6, 155, 2, 2, 3); text("PWR", 12, 153, 2)
-        block(40, 155, 2, 2, 3, "#4ae27a"); text("RDY", 46, 153, 2)
-        var plate = "DM-1.2 SER 0017"; text(plate, 202 - tw(plate), 153, 2)
-        for (var f = 4; f < 202; f += 2) put(f, 149, 1)
+        block(6, 183, 2, 2, 3); text("PWR", 12, 181, 2)
+        block(40, 183, 2, 2, 3, "#4ae27a"); text("RDY", 46, 181, 2)
+        var plate = "DM-1.2 SER 0017"; text(plate, 212 - tw(plate), 181, 2)
+        for (var f = 4; f < 212; f += 2) put(f, 175, 1)
 
         // ---- paint: one path per brightness and color
         ctx.reset()
@@ -718,26 +722,26 @@ BarWidget {
           var cx = m.x / board.cell, cy = m.y / board.cell
           var r = root.rowAt(cx, cy)
           root.hoverRow = r ? r.k : ""
-          if (cx >= 4 && cx <= 202 && cy >= 14 && cy <= 59) {
-            root.ptrX = root.clamp(cx, 16, 190); root.ptrY = root.clamp(cy, 22, 51)
+          if (cx >= 4 && cx <= 212 && cy >= 14 && cy <= 59) {
+            root.ptrX = root.clamp(cx, 16, 200); root.ptrY = root.clamp(cy, 22, 51)
           }
           // Hovering a color dot previews that color on the wallpaper.
           if (r && r.k === "color" && root.dotsReady) {
             var n = root.paletteNames()
-            root.previewColor(n[root.clamp(Math.round((cx - r.x - 34) / 2), 0, n.length - 1)])
+            root.previewColor(n[root.clamp(Math.round((cx - r.x - root.meterStart(r)) / 2), 0, n.length - 1)])
           } else root.previewColor("")
         }
         onExited: { root.hoverRow = ""; root.previewColor("") }
         onWheel: function(wheel) {
-          // A trackpad reports pixels; 40 pixels count as one wheel notch. A wheel reports 120 per notch.
-          root.wheelGesture(wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y * 3 : wheel.angleDelta.y)
+          var px = wheel.pixelDelta.y !== 0
+          root.wheelGesture(px ? wheel.pixelDelta.y : wheel.angleDelta.y, px, wheel.phase === Qt.ScrollMomentum)
           wheel.accepted = true
         }
         onClicked: function(m) {
           var cx = m.x / board.cell, cy = m.y / board.cell
           if (cy < 14) {   // the dot-shape switch at the top right
-            if (cx >= 174 && cx <= 185) root.setShape(false)
-            else if (cx >= 188 && cx <= 199) root.setShape(true)
+            if (cx >= 184 && cx <= 195) root.setShape(false)
+            else if (cx >= 198 && cx <= 209) root.setShape(true)
             return
           }
           var r = root.rowAt(cx, cy)
