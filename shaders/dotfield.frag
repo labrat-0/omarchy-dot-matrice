@@ -84,7 +84,9 @@ void main() {
   float glowR = 110.0, pushR = 90.0, pushAmt = 14.0;
   // Near the pointer dots can be pushed up to ~3 cells, so search wider there.
   float push = max(mouseK, pulse);   // moving or resting-and-pulsing: the dots part around the pointer
-  bool nearMouse = push > 0.001 && length(s - mouse) < pushR + 3.0 * gap;
+  // Moving: the full pocket. Resting: a small one, just enough to find the pointer.
+  float pr = mix(pushR * 0.45, pushR, mouseK);
+  bool nearMouse = push > 0.001 && length(s - mouse) < pr + 3.0 * gap;
   // Trail width is fixed (a slim streak); `glowStrength` sets how bright.
   const float coreR = 5.0;                            // trail half-width, logical px
 
@@ -101,7 +103,7 @@ void main() {
         vec2 dm = pos - mouse; float dd = length(dm);
         // The round spotlight is the old look; with the trail on, the trail is the light.
         if (glowStrength <= 0.001) a += (0.42 - a) * mouseK * max(0.0, 1.0 - dd / glowR);
-        if (dd < pushR && dd > 0.001) { float f = 1.0 - dd / pushR; pos += dm / dd * f * f * pushAmt * push; }
+        if (dd < pr && dd > 0.001) { float f = 1.0 - dd / pr; pos += dm / dd * f * f * pushAmt * push; }
       }
       // The glow is the dots themselves: along the pointer's trail they light
       // toward full color, broken up like a scan line (every other row
@@ -124,7 +126,7 @@ void main() {
       // A resting pointer: dots near it light up at random, each on its own
       // phase, so a few glow at a time instead of all together.
       if (pulse > 0.001 && glowStrength > 0.001) {
-        float near = max(0.0, 1.0 - length(s0 - mouse) / (pushR * 1.3));
+        float near = max(0.0, 1.0 - length(s0 - mouse) / (pushR * 0.55));
         float twinkle = smoothstep(0.62, 0.98, 0.5 + 0.5 * sin(6.2832 * (pulseT * 1.3 + hash(c + 7.0))));
         float lit = min(1.0, glowStrength * 2.2 * pulse * near * twinkle * 1.6);
         a += (0.98 - a) * lit;
