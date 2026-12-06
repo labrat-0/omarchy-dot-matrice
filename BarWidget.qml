@@ -6,204 +6,76 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// OmaDots: one panel of dot tiles for how the desktop looks. It drives this
-// plugin's wallpaper service and, when installed, OmaFade, both over their IPC
-// targets:
-//   io.github.labrat-0.dot-matrice  dots, the dot pointer, the dot border
-//   io.github.labrat-0.omafade      window opacity and the native border
-// Its only state is the settings, saved in its own bar entry and pushed to the
-// wallpaper when the panel first hears from it. A tile whose plugin is missing
-// is dimmed and says so.
+// OmaDots: one panel of dot tiles for how the desktop looks. The dot settings
+// live in this plugin's own wallpaper service, which the panel reaches directly
+// through the shell (serviceFor its own id): it reads the service's properties
+// and changes them through its apply(), so a tap takes effect at once. Window
+// opacity and the native border belong to OmaFade, a separate plugin, reached
+// over its IPC target (io.github.labrat-0.omafade). The panel's only state is
+// the settings, saved in its own bar entry and given back to the service when
+// the panel first finds it. A tile whose plugin is missing is dimmed and says so.
 BarWidget {
   id: root
 
-  // The panel talks to the wallpaper service and OmaFade the same way scripts do,
-  // through their IPC targets: it polls their state while the panel
-  // is open and sends changes, the latest value per command, one at a time.
   readonly property string dotsId: "io.github.labrat-0.dot-matrice"
   readonly property string fadeId: "io.github.labrat-0.omafade"
-  property var dots: null      // { brightness, density, workspaceColors, colorName, palette, themeActive }
-  property var fade: null      // { level, opaque, globalBorderless, defaultLevel }
   property bool popupOpen: false
-  property bool pushedSaved: false
-  property var outbox: []      // [{ target, method, arg }], newest per target+method
 
-  function parse(text) {
-    var raw = String(text || "")
-    if (raw.length > 16384) return null
-    try { var v = JSON.parse(raw); return v && typeof v === "object" ? v : null } catch (e) { return null }
+  // ------------------------------------------------------------ the wallpaper
+  // The service, found through the shell (it may load after this widget, so
+  // the lookup repeats until it is there).
+  property var svc: null
+  function findService() {
+    var api = bar && bar.shell
+    var s = api && typeof api.serviceFor === "function" ? api.serviceFor(dotsId) : null
+    svc = s && typeof s.apply === "function" ? s : null
   }
+  Timer { interval: 500; repeat: true; triggeredOnStart: true; running: root.svc === null; onTriggered: root.findService() }
+  onSvcChanged: if (svc) restoreSaved()
 
-  function applyDots(text) {
-    var d = parse(text)
-    if (!d || !d.palette || typeof d.palette !== "object") { dots = null; return }
-    var palette = ({})
-    for (var k in d.palette) if (/^[a-z-]{1,24}$/.test(k) && /^#[0-9a-f]{6}$/i.test(String(d.palette[k]))) palette[k] = d.palette[k]
-    var next = {
-      brightness: num(d.brightness, 1, 0.2, 1),
-      glowStrength: num(d.glowStrength, 0.35, 0, 1),
-      density: ["fine", "normal", "wide"].indexOf(d.density) >= 0 ? d.density : "normal",
-      size: ["small", "medium", "large"].indexOf(d.size) >= 0 ? d.size : "medium",
-      workspaceColors: d.workspaceColors === true, cursor: d.cursor === true, border: d.border === true,
-      ping: d.ping === true ? 7 : ([0, 5, 7, 10].indexOf(Number(d.ping)) >= 0 ? Number(d.ping) : 0),
-      cursorColor: typeof d.cursorColor === "string" && /^[a-z-]{1,24}$/.test(d.cursorColor) && palette[d.cursorColor] ? d.cursorColor : "",
-      themeActive: d.themeActive === true,
-      colorName: palette[d.color] ? d.color : "white", palette: palette
-    }
-    // Keep what the user is dragging; the reply may be from before the drag.
-    if (dots && pendingFor(dotsId)) { next.brightness = dots.brightness; next.glowStrength = dots.glowStrength; next.density = dots.density; next.size = dots.size }
-    // Right after a change, keep what the panel set: a reply that was already on its way is stale.
-    if (dots && Date.now() < stateHoldUntil)
-      next = Object.assign({}, dots, { themeActive: next.themeActive, palette: next.palette })
-    var first = dots === null
-    dots = next
-    if (first) pushSaved()
-  }
+  // The dot settings as the panel reads them, straight from the service.
+  readonly property var dots: svc ? {
+    brightness: svc.brightness, glowStrength: svc.glowStrength, density: svc.density,
+    workspaceColors: svc.workspaceColors, cursor: svc.dotCursor, border: svc.dotBorder,
+    ping: svc.pingEvery, cursorColor: svc.cursorColor, square: svc.squareDots,
+    themeActive: svc.themeActive, colorName: svc.colorName, palette: svc.palette
+  } : null
+  readonly property bool dotsReady: dots !== null && dots.themeActive === true
+  readonly property bool roundDots: !dots || !dots.square
+  readonly property string dotHex: dots ? (dots.palette[dots.colorName] || "#f4f4f5") : "#f4f4f5"
+  function paletteNames() { return dots ? Object.keys(dots.palette) : [] }
+  function setDot(key, value) { if (svc) { svc.apply(key, value); persist() } }
 
-  function applyFade(text) {
-    var f = parse(text)
-    if (!f) { fade = null; return }
-    var next = {
-      level: Math.round(num(f.level, 100, 1, 100)), opaque: f.opaque === true,
-      globalBorderless: f.globalBorderless === true,
-      defaultLevel: Math.round(num(f.defaultLevel, 0, 0, 100))
-    }
-    if (fade && (pendingFor(fadeId) || Date.now() < stateHoldUntil)) { next.level = fade.level; next.opaque = fade.opaque; next.defaultLevel = fade.defaultLevel }
-    // BORDERLESS is a toggle on the other side: keep the clicked state for a
-    // moment so a reply that was already on its way cannot flip the button back.
-    if (fade && Date.now() < borderHoldUntil) next.globalBorderless = fade.globalBorderless
-    fade = next
+  // The saved look lives in this widget's own bar entry (shell.json); the
+  // service starts from its defaults, so it is given back once found.
+  property bool restored: false
+  function restoreSaved() {
+    if (restored || !svc) return
+    restored = true
+    svc.apply("brightness", num(setting("dotBrightness", 1), 1, 0.2, 1))
+    svc.apply("glowStrength", num(setting("dotGlowStrength", 0.5), 0.5, 0, 1))
+    svc.apply("density", String(setting("dotDensity", "normal")))
+    svc.apply("workspaceColors", setting("dotWorkspaceColors", false) === true)
+    svc.apply("cursor", setting("dotCursor", false) === true)
+    svc.apply("border", setting("dotBorder", false) === true)
+    var ping = setting("dotPing", 7)
+    svc.apply("ping", ping === true ? 7 : (ping === false ? 0 : String(ping)))
+    svc.apply("shape", setting("dotRound", true) !== false ? "round" : "block")
+    svc.apply("cursorColor", String(setting("dotCursorColor", "")))
   }
-
-  function num(v, fallback, lo, hi) {
-    var n = Number(v)
-    return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback
-  }
-
-  function pendingFor(target) {
-    if (sender.running && sender.target === target) return true
-    for (var i = 0; i < outbox.length; i++) if (outbox[i].target === target) return true
-    return false
-  }
-
-  function send(target, method, arg) {
-    var next = outbox.filter(function(m) { return !(m.target === target && m.method === method) })
-    next.push({ target: target, method: method, arg: arg === undefined ? "" : String(arg) })
-    outbox = next
-    pump()
-  }
-  function pump() {
-    if (sender.running || outbox.length === 0) return
-    var m = outbox[0]
-    outbox = outbox.slice(1)
-    sender.target = m.target
-    sender.command = ["/usr/bin/omarchy-shell", m.target, m.method].concat(m.arg !== "" ? [m.arg] : [])
-    sender.running = true
-  }
-
-  // Dot settings are changed optimistically so sliders follow the finger.
-  function setDots(key, value) {
-    if (!dots) return
-    var copy = Object.assign({}, dots); copy[key] = value; dots = copy
-    var method = key === "brightness" ? "setBrightness" : "setGlowStrength"
-    send(dotsId, method, Math.round(value * 100) / 100)
-  }
-  function setDensity(name) {
-    if (!dots || ["fine", "normal", "wide"].indexOf(name) < 0) return
-    var copy = Object.assign({}, dots); copy.density = name; dots = copy
-    send(dotsId, "setDensity", name)
-    persist()
-  }
-  // Options that are words or switches: applied at once and saved as-is.
-  function setDotsOption(key, method, value) {
-    if (!dots) return
-    var copy = Object.assign({}, dots); copy[key] = value; dots = copy
-    var arg = typeof value === "boolean" ? (value ? "on" : "off") : value
-    send(dotsId, method, arg)
-    persist()
-  }
-  // Window borders: "normal" is Hyprland's own, "dots" is the dot border
-  // (which replaces the native one), "none" has no border at all. The native
-  // border is switched through OmaFade; without it only the dots can change.
-  readonly property string borderMode: dots && dots.border === true ? "dots"
-    : (fade && fade.globalBorderless ? "none" : "normal")
-  function setBorderMode(mode) {
-    if (!dots || ["normal", "dots", "none"].indexOf(mode) < 0) return
-    setDotsOption("border", "setBorder", mode === "dots")
-    nativeHidden = mode === "none" || mode === "dots"
-    applyNative()
-  }
-  // The native border is a toggle on the other side, so changes are applied one
-  // at a time: if one is still settling, the latest wish waits for it.
-  property bool nativeHidden: false
-  function applyNative() {
-    if (!fade) return
-    var wait = borderHoldUntil - Date.now()
-    if (wait > 0) { nativeWait.interval = wait + 50; nativeWait.restart(); return }
-    if (fade.globalBorderless !== nativeHidden) toggleBorderless()
-  }
-  Timer { id: nativeWait; repeat: false; onTriggered: root.applyNative() }
-  // The pointer's color: "" follows the dot color, otherwise a palette color.
-  function setCursorColor(name) {
-    if (!dots) return
-    var copy = Object.assign({}, dots); copy.cursorColor = name; dots = copy
-    send(dotsId, "setCursorColor", name === "" ? "match" : name)
-    persist()
-  }
-  function stepCursorColor(delta) {
-    if (!dots) return
-    var names = [""].concat(Object.keys(dots.palette))
-    var at = Math.max(0, names.indexOf(dots.cursorColor))
-    setCursorColor(names[(at + delta + names.length) % names.length])
-  }
-  property real borderHoldUntil: 0
-  property real stateHoldUntil: 0
-  function toggleBorderless() {
-    if (!fade || Date.now() < borderHoldUntil) return   // one toggle at a time
-    borderHoldUntil = Date.now() + 2500
-    send(fadeId, "borderlessall")
-    var copy = Object.assign({}, fade); copy.globalBorderless = !copy.globalBorderless; fade = copy
-  }
-
-  // The saved look lives in this widget's own bar entry (shell.json). The
-  // wallpaper starts from its defaults, so the saved values are pushed to it
-  // whenever the panel first hears from it.
-  function savedNumber(key, fallback, lo, hi) { return num(setting(key, fallback), fallback, lo, hi) }
-  function pushSaved() {
-    if (!dots || pushedSaved) return
-    pushedSaved = true
-    // Brightness is a 0.2-1 master level; older saves (up to 5) clamp to 1.
-    setDots("brightness", savedNumber("dotBrightness", 1, 0.2, 1))
-    setDots("glowStrength", savedNumber("dotGlowStrength", 0.5, 0, 1))
-    var density = String(setting("dotDensity", "normal"))
-    if (density !== "normal") setDensity(density)
-    var size = String(setting("dotSize", "medium"))
-    if (size === "small" || size === "large") setDotsOption("size", "setDotSize", size)
-    if (setting("dotWorkspaceColors", false) === true) setDotsOption("workspaceColors", "setWorkspaceColors", true)
-    if (setting("dotCursor", false) === true) setDotsOption("cursor", "setCursor", true)
-    if (setting("dotBorder", false) === true) setDotsOption("border", "setBorder", true)
-    var savedPing = setting("dotPing", 7)
-    savedPing = savedPing === true ? 7 : (savedPing === false ? 0 : Number(savedPing))
-    if ([0, 5, 10].indexOf(savedPing) >= 0) setDotsOption("ping", "setPing", String(savedPing))
-    setShape(setting("dotRound", true) !== false)
-    var savedCursorColor = String(setting("dotCursorColor", ""))
-    if (savedCursorColor !== "" && dots.palette[savedCursorColor]) setCursorColor(savedCursorColor)
-  }
-  // The shell replaces this widget's whole entry on every write, so always
-  // write the complete set from the current state, never one key alone.
-  // Saving rewrites shell.json, which makes the whole bar re-read its config,
-  // so it waits until the clicking stops (or the panel closes).
+  // The shell replaces this widget's whole entry on every write, so the full
+  // set is always written. Saving makes the whole bar re-read its config, so it
+  // waits until the tapping stops, or the panel closes.
   function persist() { saveSoon.restart() }
   Timer { id: saveSoon; interval: 3000; repeat: false; onTriggered: root.persistNow() }
   function persistNow() {
     saveSoon.stop()
     var api = bar && bar.shell
     if (!dots || !api || typeof api.updateEntryInline !== "function") return
-    api.updateEntryInline("io.github.labrat-0.dot-matrice", {
+    api.updateEntryInline(dotsId, {
       dotBrightness: Math.round(dots.brightness * 100) / 100,
       dotGlowStrength: Math.round(dots.glowStrength * 100) / 100,
       dotDensity: dots.density,
-      dotSize: dots.size,
       dotWorkspaceColors: dots.workspaceColors === true,
       dotCursor: dots.cursor === true,
       dotBorder: dots.border === true,
@@ -212,38 +84,59 @@ BarWidget {
       dotRound: roundDots
     })
   }
+  onPopupOpenChanged: if (!popupOpen && saveSoon.running) persistNow()
 
-  function refresh() {
-    if (!dotsPoll.running) dotsPoll.running = true
-    if (!fadePoll.running) fadePoll.running = true
-  }
-
-  Process {
-    id: dotsPoll
-    command: ["/usr/bin/omarchy-shell", root.dotsId, "settings"]
-    stdout: StdioCollector { id: dotsOut; waitForEnd: true }
-    onExited: function(code) { root.applyDots(code === 0 ? dotsOut.text : "") }
-  }
-  Process {
-    id: fadePoll
-    command: ["/usr/bin/omarchy-shell", root.fadeId, "status"]
-    stdout: StdioCollector { id: fadeOut; waitForEnd: true }
-    onExited: function(code) { root.applyFade(code === 0 ? fadeOut.text : "") }
-  }
-  Process {
-    id: sender
-    property string target: ""
-    onExited: { sender.target = ""; root.pump() }
+  function num(v, fallback, lo, hi) {
+    var n = Number(v)
+    return isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback
   }
 
-  // Every command the panel runs has a deadline: SIGTERM after `budget`
-  // seconds, SIGKILL two seconds later, then it stops waiting and moves on,
-  // so a stuck call can never block later changes. The outbox itself holds at
-  // most one entry per target and command.
+  // --------------------------------------------------------------- OmaFade
+  // Another plugin, so it is reached the way scripts do: its status is read
+  // every second while the panel is open, and changes are sent one at a time,
+  // only the latest per command, each with a deadline.
+  property var fade: null      // { level, globalBorderless, defaultLevel }
+  readonly property bool fadeReady: fade !== null
+  property var outbox: []
+  property real fadeHoldUntil: 0     // right after a change, a reply already on its way is stale
+  property real borderHoldUntil: 0   // the native border is a toggle: one change at a time
+
+  function applyFade(text) {
+    var raw = String(text || ""), f = null
+    if (raw.length <= 16384) { try { f = JSON.parse(raw) } catch (e) { f = null } }
+    if (!f || typeof f !== "object") { fade = null; return }
+    var next = {
+      level: Math.round(num(f.level, 100, 1, 100)),
+      globalBorderless: f.globalBorderless === true,
+      defaultLevel: Math.round(num(f.defaultLevel, 0, 0, 100))
+    }
+    if (fade && (outbox.length > 0 || sender.running || Date.now() < fadeHoldUntil)) { next.level = fade.level; next.defaultLevel = fade.defaultLevel }
+    if (fade && Date.now() < borderHoldUntil) next.globalBorderless = fade.globalBorderless
+    fade = next
+  }
+  function send(method, arg) {
+    var next = outbox.filter(function(m) { return m.method !== method })
+    next.push({ method: method, arg: arg === undefined ? "" : String(arg) })
+    outbox = next
+    pump()
+  }
+  function pump() {
+    if (sender.running || outbox.length === 0) return
+    var m = outbox[0]
+    outbox = outbox.slice(1)
+    sender.command = ["/usr/bin/omarchy-shell", fadeId, m.method].concat(m.arg !== "" ? [m.arg] : [])
+    sender.running = true
+  }
+  Process { id: fadePoll; command: ["/usr/bin/omarchy-shell", root.fadeId, "status"]
+            stdout: StdioCollector { id: fadeOut; waitForEnd: true }
+            onExited: function(code) { root.applyFade(code === 0 ? fadeOut.text : "") } }
+  Process { id: sender; onExited: root.pump() }
+
+  // Every command has a deadline: SIGTERM after 3 s, SIGKILL 2 s later, then it
+  // is given up, so a stuck call can never block later changes.
   component ProcWatch: Timer {
     id: watch
     required property var proc
-    property int budget: 3
     property int ticks: 0
     signal abandoned()
     interval: 1000
@@ -252,29 +145,59 @@ BarWidget {
     onRunningChanged: ticks = 0
     onTriggered: {
       ticks += 1
-      if (ticks === budget) proc.signal(15)
-      else if (ticks === budget + 2) proc.signal(9)
-      else if (ticks >= budget + 4) { proc.running = false; watch.abandoned() }
+      if (ticks === 3) proc.signal(15)
+      else if (ticks === 5) proc.signal(9)
+      else if (ticks >= 7) { proc.running = false; watch.abandoned() }
     }
   }
-  ProcWatch { proc: dotsPoll }
   ProcWatch { proc: fadePoll }
-  ProcWatch { proc: sender; onAbandoned: { sender.target = ""; root.pump() } }
-  // Once at start (to push the saved look), then every second while open; closed, it sleeps.
-  Timer { interval: 1000; repeat: true; running: root.popupOpen || !root.pushedSaved; triggeredOnStart: true
-          onTriggered: root.refresh() }
+  ProcWatch { proc: sender; onAbandoned: root.pump() }
+  Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: root.popupOpen
+          onTriggered: if (!fadePoll.running) fadePoll.running = true }
 
+  // The window opacity is one rule: every open window takes it, and so does
+  // every new one. 100% is solid, which clears the rule.
+  readonly property int ruleLevel: fade && fade.defaultLevel > 0 ? fade.defaultLevel : 100
+  function setRule(v) {
+    if (!fade) return
+    fadeHoldUntil = Date.now() + 1500
+    var c = Object.assign({}, fade)
+    if (v < 100) { send("all", v); c.defaultLevel = v; c.level = v }
+    else { send("clear"); c.defaultLevel = 0; c.level = 100 }
+    fade = c
+  }
+  // Window borders: "normal" is Hyprland's own, "dots" is the dot border (which
+  // replaces the native one), "none" has no border. The native border is
+  // OmaFade's; without it only the dots can change.
+  readonly property string borderMode: dots && dots.border ? "dots" : (fade && fade.globalBorderless ? "none" : "normal")
+  property bool nativeHidden: false
+  function setBorderMode(mode) {
+    setDot("border", mode === "dots")
+    nativeHidden = mode !== "normal"
+    applyNative()
+  }
+  function applyNative() {
+    if (!fade) return
+    var wait = borderHoldUntil - Date.now()
+    if (wait > 0) { nativeWait.interval = wait + 50; nativeWait.restart(); return }
+    if (fade.globalBorderless === nativeHidden) return
+    borderHoldUntil = Date.now() + 2500
+    send("borderlessall")
+    var c = Object.assign({}, fade); c.globalBorderless = nativeHidden; fade = c
+  }
+  Timer { id: nativeWait; repeat: false; onTriggered: root.applyNative() }
+
+  // ------------------------------------------------------------- bar button
   readonly property color ink: bar ? bar.foreground : Commons.Color.foreground
   readonly property color barInk: bar ? bar.barForeground : "white"
   readonly property string face: bar ? bar.fontFamily : ""
-  readonly property bool dotsReady: dots !== null && dots.themeActive === true
-  readonly property string dotHex: dots && dots.palette ? (dots.palette[dots.colorName] || "#f4f4f5") : "#f4f4f5"
-  readonly property bool fadeReady: fade !== null   // OmaFade is installed and answering
+  readonly property color accent: dotsReady ? dotHex : ink
+  // The mark's 5x5 dots, each 0 (none) to 9 (a full dot): biggest in the middle.
+  readonly property string logoLevels: "0444046764479744676404440"
 
   function titleCase(name) {
     return String(name || "").split("-").map(function(w) { return w.charAt(0).toUpperCase() + w.slice(1) }).join(" ")
   }
-
   readonly property string tooltipText: {
     var parts = []
     if (dotsReady) parts.push(titleCase(dots.colorName) + " dots")
@@ -282,9 +205,8 @@ BarWidget {
     return "OmaDots" + (parts.length ? " · " + parts.join(" · ") : "")
   }
 
-  onPopupOpenChanged: if (!popupOpen && saveSoon.running) persistNow()
   function close() { popupOpen = false }
-  function open() { popupOpen = true; refresh() }
+  function open() { popupOpen = true }
   function toggle() { popupOpen ? close() : open() }
 
   implicitWidth: vertical ? barSize : button.implicitWidth
@@ -298,7 +220,6 @@ BarWidget {
       Item {
         // The OmaDots mark: a round halftone, one big dot made of dots.
         Canvas {
-          id: mark
           anchors.centerIn: parent
           // Painted at the screen's real resolution, then shown at logical size, so it stays sharp.
           readonly property real ratio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
@@ -328,162 +249,121 @@ BarWidget {
     onPressed: function(buttonCode) { root.toggle() }
   }
 
+  // ------------------------------------------------------------------ tiles
+  // A grid of tiles, one per setting, each a small picture of 13x13 dots. A tap
+  // steps a tile to its next value, a right-click or scroll down steps back,
+  // and the picture changes to show the value. Each tile is one row of this
+  // table: `values` are its steps in order, `mark` how the dots under the
+  // picture show where it is ("pick" lights the chosen one, "fill" lights up to
+  // the level, starting empty when `empty` is set, "lamp" is one dot for on).
+  readonly property var tiles: [
+    { k: "color",  name: "Color",            mark: "" },
+    { k: "space",  name: "Spacing",          mark: "pick", values: ["fine", "normal", "wide"] },
+    { k: "bright", name: "Brightness",       mark: "fill", values: [0.2, 0.4, 0.6, 0.8, 1] },
+    { k: "shape",  name: "Dot shape",        mark: "pick", values: [false, true], labels: ["Round", "Square"] },
+    { k: "work",   name: "Workspace colors", mark: "lamp", values: [false, true] },
+    { k: "cursor", name: "Dot pointer",      mark: "lamp", values: [false, true] },
+    { k: "ptr",    name: "Pointer color",    mark: "" },
+    { k: "glow",   name: "Glow",             mark: "fill", empty: true, values: [0, 0.25, 0.5, 0.75, 1] },
+    { k: "ping",   name: "Ping",             mark: "pick", values: [0, 5, 7, 10] },
+    { k: "border", name: "Window border",    mark: "pick", values: ["normal", "dots", "none"], labels: ["Line", "Dots", "None"] },
+    { k: "opac",   name: "Window opacity",   mark: "fill", empty: true, values: [100, 90, 80, 70, 60, 50] }
+  ]
+  function tileFor(k) { for (var i = 0; i < tiles.length; i++) if (tiles[i].k === k) return tiles[i]; return null }
+  function ready(k) { return k === "opac" ? fadeReady : dotsReady }
 
-  readonly property color accent: dotsReady ? dotHex : ink
-  // The mark's 5x5 dots, each 0 (none) to 9 (a full dot): biggest in the middle.
-  readonly property string logoLevels: "0444046764479744676404440"
-
-  // ------------------------------------------------------------------ board
-  // A grid of tiles, one per setting, each a small picture of 13x13 dots. Click a tile
-  // to step it to its next value; right-click steps back. The dots under the
-  // picture show where it is. The wallpaper changes at once.
-  property bool roundDots: true   // the dot shape, on the panel and the wallpaper
-  function setShape(round) {
-    if (roundDots === round) return
-    roundDots = round
-    send(dotsId, "setShape", round ? "round" : "block")
-    persist()
+  // The tile's current value, and where it sits among its steps.
+  function current(k) {
+    switch (k) {
+    case "color": return dots.colorName
+    case "ptr": return dots.cursorColor
+    case "space": return dots.density
+    case "bright": return dots.brightness
+    case "shape": return dots.square
+    case "work": return dots.workspaceColors
+    case "cursor": return dots.cursor
+    case "glow": return dots.glowStrength
+    case "ping": return dots.ping
+    case "border": return borderMode
+    case "opac": return ruleLevel
+    }
+    return null
   }
-
-  function keyReady(k) { return k === "opac" ? fadeReady : dotsReady }
-  function paletteNames() { return dots && dots.palette ? Object.keys(dots.palette) : [] }
-
-  // The window opacity is one rule: every open window takes it, and so does every new one.
-  // 100% is solid, which clears the rule.
-  readonly property int ruleLevel: fade && fade.defaultLevel > 0 ? fade.defaultLevel : 100
-  function setRule(v) {
-    if (!fade) return
-    var c = Object.assign({}, fade)
-    if (v < 100) { send(fadeId, "all", v); c.defaultLevel = v; c.level = v; c.opaque = false }
-    else { send(fadeId, "clear"); c.defaultLevel = 0; c.level = 100; c.opaque = false }
-    fade = c
+  function steps(k) {
+    if (k === "color") return paletteNames()
+    if (k === "ptr") return [""].concat(paletteNames())
+    return tileFor(k).values
   }
-
-  readonly property var levels: ({ bright: [0.2, 0.4, 0.6, 0.8, 1], glow: [0, 0.25, 0.5, 0.75, 1], opac: [100, 90, 80, 70, 60, 50] })
-  function levelIndex(k) {
-    if (!keyReady(k)) return 0
-    var v = k === "bright" ? dots.brightness : (k === "glow" ? dots.glowStrength : ruleLevel)
-    var L = levels[k], best = 0
-    for (var i = 1; i < L.length; i++) if (Math.abs(L[i] - v) < Math.abs(L[best] - v)) best = i
+  function stepIndex(k) {
+    if (!ready(k)) return 0
+    var list = steps(k), v = current(k)
+    if (typeof v !== "number") return Math.max(0, list.indexOf(v))
+    var best = 0
+    for (var i = 1; i < list.length; i++) if (Math.abs(list[i] - v) < Math.abs(list[best] - v)) best = i
     return best
   }
-
   function cycle(k, d) {
-    if (!keyReady(k)) return
-    stateHoldUntil = Date.now() + 1500
-    var n = paletteNames()
+    if (!ready(k)) return
+    var list = steps(k), v = list[(stepIndex(k) + d + list.length) % list.length]
     switch (k) {
-    case "color":
-      var name = n[(n.indexOf(dots.colorName) + d + n.length) % n.length]
-      send(dotsId, "setColor", name)
-      var c = Object.assign({}, dots); c.colorName = name; dots = c
-      break
-    case "ptr": stepCursorColor(d); break
-    case "space":
-      var o = ["fine", "normal", "wide"]
-      setDensity(o[(o.indexOf(dots.density) + d + 3) % 3]); break
-    case "shape": setShape(!roundDots); break
-    case "size":
-      var z = ["small", "medium", "large"]
-      setDotsOption("size", "setDotSize", z[(z.indexOf(dots.size) + d + 3) % 3]); break
-    case "work": setDotsOption("workspaceColors", "setWorkspaceColors", !dots.workspaceColors); break
-    case "cursor": setDotsOption("cursor", "setCursor", !dots.cursor); break
-    case "ping":
-      var every = [0, 5, 7, 10]
-      var nextPing = every[(every.indexOf(dots.ping) + d + 4) % 4]
-      var pc = Object.assign({}, dots); pc.ping = nextPing; dots = pc
-      send(dotsId, "setPing", String(nextPing))
-      persist()
-      break
-    case "border":
-      var m = ["normal", "dots", "none"]
-      setBorderMode(m[(m.indexOf(borderMode) + d + 3) % 3]); break
-    default:
-      var L = levels[k], j = (levelIndex(k) + d + L.length) % L.length
-      if (k === "bright") setDots("brightness", L[j])
-      else if (k === "glow") setDots("glowStrength", L[j])
-      else setRule(L[j])
-      persist()
+    case "color": setDot("color", v); break
+    case "ptr": setDot("cursorColor", v); break
+    case "space": setDot("density", v); break
+    case "bright": setDot("brightness", v); break
+    case "shape": setDot("shape", v ? "block" : "round"); break
+    case "work": setDot("workspaceColors", v); break
+    case "cursor": setDot("cursor", v); break
+    case "glow": setDot("glowStrength", v); break
+    case "ping": setDot("ping", String(v)); break
+    case "border": setBorderMode(v); break
+    case "opac": setRule(v); break
     }
   }
-
-  // The tiles. `mark` is how the dots under
-  // the picture show the value: "pick" lights the one chosen, "fill" lights
-  // up to the level, "lamp" is one dot for on or off.
-  readonly property var tiles: [
-    { k: "color",  name: "Color",         mark: "" },
-    { k: "space",  name: "Spacing",       mark: "pick" },
-    { k: "bright", name: "Brightness",    mark: "fill" },
-    { k: "shape",  name: "Dot shape",     mark: "pick" },
-    { k: "size",   name: "Dot size",      mark: "pick" },
-    { k: "work",   name: "Workspace colors", mark: "lamp" },
-    { k: "cursor", name: "Dot pointer",   mark: "lamp" },
-    { k: "ptr",    name: "Pointer color", mark: "" },
-    { k: "glow",   name: "Glow",          mark: "fill" },
-    { k: "ping",   name: "Ping",          mark: "pick" },
-    { k: "border", name: "Window border", mark: "pick" },
-    { k: "opac",   name: "Window opacity", mark: "fill" }
-  ]
   function tileOn(k) {   // switches draw their picture in gray when off
-    if (!keyReady(k)) return false
-    if (k === "work") return dots.workspaceColors
-    if (k === "cursor") return dots.cursor
-    if (k === "ping") return dots.ping > 0
-    if (k === "glow") return dots.glowStrength > 0.01
+    if (!ready(k)) return false
+    if (k === "work" || k === "cursor") return current(k) === true
+    if (k === "ping" || k === "glow") return current(k) > 0.01
     return true
   }
-  function tileColor(k) {
-    if (k === "ptr" && dotsReady && dots.cursorColor !== "") return dots.palette[dots.cursorColor]
-    return accent
-  }
-  // The dots under a picture: how many, and which are lit.
+  function tileColor(k) { return k === "ptr" && dotsReady && dots.cursorColor !== "" ? dots.palette[dots.cursorColor] : accent }
   function markCount(t) {
     if (t.mark === "lamp") return 1
-    if (t.mark === "pick") return t.k === "shape" ? 2 : (t.k === "ping" ? 4 : 3)
-    if (t.mark === "fill") return t.k === "bright" ? 5 : (t.k === "glow" ? 4 : 5)
-    return 0
+    if (!t.values) return 0
+    return t.mark === "fill" && t.empty ? t.values.length - 1 : t.values.length
   }
   function markLit(t, i) {
-    if (!keyReady(t.k)) return false
+    if (!ready(t.k)) return false
     if (t.mark === "lamp") return tileOn(t.k)
-    if (t.mark === "pick") {
-      var at = t.k === "space" ? ["fine", "normal", "wide"].indexOf(dots.density)
-        : t.k === "shape" ? (roundDots ? 0 : 1)
-        : t.k === "size" ? ["small", "medium", "large"].indexOf(dots.size)
-        : t.k === "ping" ? [0, 5, 7, 10].indexOf(dots.ping)
-        : ["normal", "dots", "none"].indexOf(borderMode)
-      return i === at
-    }
-    var j = levelIndex(t.k)
-    return t.k === "bright" ? i <= j : i < j
+    var at = stepIndex(t.k)
+    if (t.mark === "pick") return i === at
+    return t.empty ? i < at : i <= at
   }
   function valueText(k) {
-    if (!keyReady(k)) return k === "opac" ? "needs OmaFade" : "theme off"
+    if (!ready(k)) return k === "opac" ? "needs OmaFade" : "theme off"
+    var t = tileFor(k), v = current(k)
+    if (t.labels) return t.labels[stepIndex(k)]
     switch (k) {
-    case "color": return titleCase(dots.colorName)
-    case "ptr": return dots.cursorColor === "" ? "Match" : titleCase(dots.cursorColor)
-    case "space": return titleCase(dots.density)
-    case "shape": return roundDots ? "Round" : "Square"
-    case "size": return titleCase(dots.size)
-    case "border": return { normal: "Line", dots: "Dots", none: "None" }[borderMode]
-    case "bright": return Math.round(dots.brightness * 100) + "%"
-    case "glow": return dots.glowStrength < 0.01 ? "Off" : Math.round(dots.glowStrength * 100) + "%"
-    case "opac": return ruleLevel + "%"
-    case "ping": return dots.ping > 0 ? "Every " + dots.ping + " s" : "Off"
+    case "color": return titleCase(v)
+    case "ptr": return v === "" ? "Match" : titleCase(v)
+    case "space": return titleCase(v)
+    case "bright": return Math.round(v * 100) + "%"
+    case "glow": return v < 0.01 ? "Off" : Math.round(v * 100) + "%"
+    case "opac": return v + "%"
+    case "ping": return v > 0 ? "Every " + v + " s" : "Off"
     }
-    return tileOn(k) ? "On" : "Off"
+    return v ? "On" : "Off"
   }
   property string hoverKey: ""
-  readonly property var arts: ({ circle: ".....###........#######.....#########...###########..###########.#######################################.###########..###########...#########.....#######........###.....", fine: "#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#", normal: "#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#", wide: "#...#...#...#.......................................#...#...#...#.......................................#...#...#...#.......................................#...#...#...#", sun: "#.....#.....#.#....#....#................................###.........#####....##..#####..##....#####.........###................................#....#....#.#.....#.....#", round: ".....###........#######.....#########...###########..###########.#######################################.###########..###########...#########.....#######........###.....", square: "..............###########..###########..###########..###########..###########..###########..###########..###########..###########..###########..###########..............", stack: "....#########....#.......#..#########.#..#.......#.##########.#.##.......#.#.##.......#.#.##.......#.####.......#.#..#.......###..#.......#....#.......#....#########....", arrow: "#............##...........###..........####.........#####........######.......#######......########.....#########....#####........##.###.......#...###...........##......", dotptr: "......#.........................#.....................................###.....#.#..###..#.#.....###.....................................#.........................#......", trail: ".............................................................###......#####################.....########.........###.....................................................", ping1: ".........................................................###.........#####........#####........#####.........###.........................................................", ping2: "....#####......##.....##...##..###..##..#.##...##.#.#..#.....#..##.#..###..#.##.#..###..#.##.#..###..#.##..#.....#..#.#.##...##.#..##..###..##...##.....##......#####....", line: "##############...........##...........##...........##...........##...........##...........##...........##...........##...........##...........##...........##############", dots: "#.#.#.#.#.#.#.............#...........#.............#...........#.............#...........#.............#...........#.............#...........#.............#.#.#.#.#.#.#", sizeSmall: "............................#...#...#...........................................#...#...#...........................................#...#...#............................", sizeMedium: "...............#...#...#...###.###.###...#...#...#.................#...#...#...###.###.###...#...#...#.................#...#...#...###.###.###...#...#...#...............", sizeLarge: "..............###.###.###..###.###.###..###.###.###...............###.###.###..###.###.###..###.###.###...............###.###.###..###.###.###..###.###.###..............", none: ".........................................................................................................................................................................", win: "#########################################################################################################################################################################" })
+
   // The picture follows the value, so a tile shows what it is set to.
+  readonly property var arts: ({ circle: ".....###........#######.....#########...###########..###########.#######################################.###########..###########...#########.....#######........###.....", fine: "#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#", normal: "#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#", wide: "#...#...#...#.......................................#...#...#...#.......................................#...#...#...#.......................................#...#...#...#", sun: "#.....#.....#.#....#....#................................###.........#####....##..#####..##....#####.........###................................#....#....#.#.....#.....#", round: ".....###........#######.....#########...###########..###########.#######################################.###########..###########...#########.....#######........###.....", square: "..............###########..###########..###########..###########..###########..###########..###########..###########..###########..###########..###########..............", stack: "....#########....#.......#..#########.#..#.......#.##########.#.##.......#.#.##.......#.#.##.......#.####.......#.#..#.......###..#.......#....#.......#....#########....", arrow: "#............##...........###..........####.........#####........######.......#######......########.....#########....#####........##.###.......#...###...........##......", dotptr: "......#............#............#............#................................####..#..####................................#............#............#............#......", trail: ".............................................................###......#####################.....########.........###.....................................................", ping1: ".........................................................###.........#####........#####........#####.........###.........................................................", ping2: "....#####......##.....##...##..###..##..#.##...##.#.#..#.....#..##.#..###..#.##.#..###..#.##.#..###..#.##..#.....#..#.#.##...##.#..##..###..##...##.....##......#####....", line: "##############...........##...........##...........##...........##...........##...........##...........##...........##...........##...........##...........##############", dots: "#.#.#.#.#.#.#.............#...........#.............#...........#.............#...........#.............#...........#.............#...........#.............#.#.#.#.#.#.#", none: ".........................................................................................................................................................................", win: "#########################################################################################################################################################################" })
   function tileArt(k) {
-    if (!keyReady(k)) return arts.none
+    if (!ready(k)) return arts.none
     switch (k) {
     case "color": return arts.circle
     case "space": return arts[dots.density] || arts.normal
     case "bright": return arts.sun
-    case "shape": return roundDots ? arts.round : arts.square
-    case "size": return arts["size" + titleCase(dots.size)] || arts.sizeMedium
+    case "shape": return dots.square ? arts.square : arts.round
     case "work": return arts.stack
     case "cursor": return dots.cursor ? arts.dotptr : arts.arrow
     case "ptr": return arts.dotptr
@@ -496,22 +376,20 @@ BarWidget {
   }
   // How bright each lit dot is: brightness, glow and opacity show their level.
   function dotLevel(k, i) {
-    if (!keyReady(k)) return 1
+    if (!ready(k)) return 1
     if (k === "bright") return dots.brightness
-    if (k === "glow") { var col = i % 13; return dots.glowStrength * (0.3 + 0.7 * col / 12) }
+    if (k === "glow") return dots.glowStrength * (0.3 + 0.7 * (i % 13) / 12)
     if (k === "opac") return ruleLevel >= 100 ? 1 : ((i * 7 + Math.floor(i / 13) * 3) % 10) < ruleLevel / 10 ? 0.9 : 0.12
     if (k === "border" && borderMode === "none") return 0.15
     return 1
   }
   // Per-workspace colors give each stacked screen its own color.
   function dotColorAt(k, i, base) {
-    if (k === "work" && dotsReady && dots.workspaceColors) {
-      var x = i % 13, y = Math.floor(i / 13)
-      var layer = x <= 8 && y >= 4 ? 0 : (x >= 2 && x <= 10 && y >= 2 && y <= 9 ? 1 : 2)
-      var n = paletteNames(), at = n.indexOf(dots.colorName)
-      return dots.palette[n[(at + layer) % n.length]]
-    }
-    return base
+    if (k !== "work" || !dotsReady || !dots.workspaceColors) return base
+    var x = i % 13, y = Math.floor(i / 13)
+    var layer = x <= 8 && y >= 4 ? 0 : (x >= 2 && x <= 10 && y >= 2 && y <= 9 ? 1 : 2)
+    var n = paletteNames()
+    return dots.palette[n[(n.indexOf(dots.colorName) + layer) % n.length]]
   }
 
   // Scrolling over a tile steps it too: one step per wheel notch or a longer
@@ -529,10 +407,10 @@ BarWidget {
     cycle(k, d)
   }
 
-  readonly property real tileSize: Style.space(60)
-  readonly property real dotSize: Style.space(4)
-  readonly property real dotGap: Style.space(1.2)
-  readonly property real fineDot: Style.space(2.4)   // a dot in the pictures
+  readonly property real tileSize: Style.space(52)
+  readonly property real dotSize: Style.space(3.5)
+  readonly property real dotGap: Style.space(1.05)
+  readonly property real fineDot: Style.space(2.1)   // a dot in the pictures
 
   // A fixed pseudo-random number in 0..1 per dot, so a scan has a ragged front.
   function jitter(i) { var x = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x) }
@@ -594,14 +472,14 @@ BarWidget {
       Grid {
         id: tileGrid
         columns: 4
-        spacing: Style.space(6)
+        spacing: Style.space(5)
         Repeater {
           model: root.tiles
           Item {
             id: tile
             required property var modelData
             readonly property string k: modelData.k
-            readonly property bool ready: root.keyReady(k)
+            readonly property bool ready: root.ready(k)
             readonly property bool on: root.tileOn(k)
             readonly property color ink: root.tileColor(k)
             readonly property string art: root.tileArt(k) || ""
@@ -636,7 +514,7 @@ BarWidget {
             // The picture, its lit dots glowing like an LED panel.
             Item {
               anchors.horizontalCenter: parent.horizontalCenter
-              y: Style.space(8)
+              y: Style.space(4)
               width: dots.width; height: dots.height
               layer.enabled: true
               layer.effect: MultiEffect {
@@ -673,7 +551,7 @@ BarWidget {
               spacing: Style.space(4)
               anchors.horizontalCenter: parent.horizontalCenter
               anchors.bottom: parent.bottom
-              anchors.bottomMargin: Style.space(6)
+              anchors.bottomMargin: Style.space(3)
               Repeater {
                 model: root.markCount(tile.modelData)
                 Rectangle {
@@ -729,7 +607,7 @@ BarWidget {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             font.family: root.face
-            font.pixelSize: Style.space(11)
+            font.pixelSize: Style.space(10)
             font.letterSpacing: Style.space(1.5)
             color: root.ink
             opacity: 0.6
@@ -739,7 +617,7 @@ BarWidget {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             font.family: root.face
-            font.pixelSize: Style.space(11)
+            font.pixelSize: Style.space(10)
             font.letterSpacing: Style.space(1.5)
             color: root.accent
             text: root.hoverKey === "" ? "" : root.valueText(root.hoverKey).toUpperCase()

@@ -184,29 +184,45 @@ Item {
   Deadline { proc: readBackground }
   Deadline { proc: findBackground }
 
-  // Global cursor position (logical px) from Hyprland, polled while active.
-  property point cursor: Qt.point(-9999, -9999)
-  property real lastMove: 0
+  // A question to Hyprland's request socket (`j/cursorpos`, `j/clients`, ...):
+  // ask() connects and sends it, the JSON answer arrives in answered(), and the
+  // socket closes. Answers are capped in size; an oversized one is dropped.
   readonly property string hyprSocket: Quickshell.env("XDG_RUNTIME_DIR") + "/hypr/"
     + Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") + "/.socket.sock"
-
-  Socket {
-    id: hypr
+  component HyprQuery: Socket {
+    id: query
+    required property string request
+    property int limit: 16384
+    property string buffer: ""
+    signal answered(var value)
+    function ask() { if (!connected) connected = true }
     path: root.hyprSocket
-    onConnectedChanged: if (connected) { write("j/cursorpos"); flush() }
+    onConnectedChanged: if (connected) { buffer = ""; write(request); flush() }
     parser: SplitParser {
       splitMarker: ""
       onRead: function(data) {
-        try {
-          var c = JSON.parse(data)
-          if (c.x !== root.cursor.x || c.y !== root.cursor.y) {
-            root.cursor = Qt.point(c.x, c.y)
-            root.lastMove = Date.now()
-            root.noteTrail(c.x, c.y, root.lastMove)
-          }
-        } catch (e) {}
-        hypr.connected = false
+        query.buffer += data
+        if (query.buffer.length > query.limit) { query.buffer = ""; query.connected = false; return }
+        var value
+        try { value = JSON.parse(query.buffer) } catch (e) { return }   // wait for the rest
+        query.buffer = ""
+        query.connected = false
+        query.answered(value)
       }
+    }
+  }
+
+  // Global cursor position (logical px) from Hyprland, asked while active.
+  property point cursor: Qt.point(-9999, -9999)
+  property real lastMove: 0
+  HyprQuery {
+    id: cursorQuery
+    request: "j/cursorpos"
+    onAnswered: function(c) {
+      if (!c || c.x === undefined || (c.x === root.cursor.x && c.y === root.cursor.y)) return
+      root.cursor = Qt.point(c.x, c.y)
+      root.lastMove = Date.now()
+      root.noteTrail(c.x, c.y, root.lastMove)
     }
   }
 
@@ -217,7 +233,7 @@ Item {
     interval: root.polledAt - root.lastMove < 2000 ? 33 : 100
     repeat: true
     running: root.themeActive
-    onTriggered: { root.polledAt = Date.now(); if (!hypr.connected) hypr.connected = true }
+    onTriggered: { root.polledAt = Date.now(); cursorQuery.ask() }
   }
 
   // The dot border: the grid lights up around the focused window. Its place
@@ -226,10 +242,9 @@ Item {
   property bool dotBorder: false
   property var focusRect: ({ x: 0, y: 0, w: 0, h: 0, monitor: -1 })
   property bool focusValid: false
-  property string focusBuffer: ""
 
-  function noteFocus(text) {
-    var w = JSON.parse(text)
+
+  function noteFocus(w) {
     var ok = w && w.mapped !== false && w.hidden !== true && Number(w.fullscreen || 0) === 0
       && Array.isArray(w.at) && Array.isArray(w.size) && Number(w.size[0]) > 0 && Number(w.size[1]) > 0
     if (!ok) { focusValid = false; return }
@@ -238,35 +253,20 @@ Item {
     focusValid = true
   }
 
-  Socket {
-    id: hyprFocus
-    path: root.hyprSocket
-    onConnectedChanged: if (connected) { write("j/activewindow"); flush() }
-    parser: SplitParser {
-      splitMarker: ""
-      onRead: function(data) {
-        root.focusBuffer = (root.focusBuffer + data).slice(0, 16384)
-        try { root.noteFocus(root.focusBuffer) } catch (e) { return }   // wait for the rest
-        root.focusBuffer = ""
-        hyprFocus.connected = false
-      }
-    }
-  }
+  HyprQuery { id: focusQuery; request: "j/activewindow"; onAnswered: function(w) { root.noteFocus(w) } }
 
   Timer {
     interval: 80
     repeat: true
     running: root.themeActive && root.dotBorder
-    onTriggered: if (!hyprFocus.connected) hyprFocus.connected = true
+    onTriggered: focusQuery.ask()
   }
 
   // Is the resting pointer over a window? Then the wallpaper's ping is hidden
   // behind it, so it is skipped instead of redrawing the screen for nothing.
   // Asked once when the pointer comes to rest and again at each ping.
   property bool pointerCovered: false
-  property string clientsBuffer: ""
-  function noteClients(text) {
-    var list = JSON.parse(text)
+  function noteClients(list) {
     if (!Array.isArray(list)) return
     var shown = {}
     var mons = Hyprland.monitors.values
@@ -280,21 +280,8 @@ Item {
     }
     pointerCovered = covered
   }
-  Socket {
-    id: hyprClients
-    path: root.hyprSocket
-    onConnectedChanged: if (connected) { root.clientsBuffer = ""; write("j/clients"); flush() }
-    parser: SplitParser {
-      splitMarker: ""
-      onRead: function(data) {
-        root.clientsBuffer = (root.clientsBuffer + data).slice(0, 262144)
-        try { root.noteClients(root.clientsBuffer) } catch (e) { return }   // wait for the rest
-        root.clientsBuffer = ""
-        hyprClients.connected = false
-      }
-    }
-  }
-  function checkCovered() { if (dotCursor && pingEvery > 0 && !hyprClients.connected) hyprClients.connected = true }
+  HyprQuery { id: clientsQuery; request: "j/clients"; limit: 262144; onAnswered: function(list) { root.noteClients(list) } }
+  function checkCovered() { if (dotCursor && pingEvery > 0) clientsQuery.ask() }
   onLastMoveChanged: { pointerCovered = false; restCheck.restart() }
   Timer { id: restCheck; interval: 600; onTriggered: root.checkCovered() }
 
@@ -305,10 +292,8 @@ Item {
   property real brightness: 1
   // Grid strength: a tuned default.
   readonly property real contrast: 7.0
-  // Dot size: small pinpoints, medium (the original), or large LED-like dots.
-  property string dotSize: "medium"
-  readonly property var dotSizes: ({ "small": 1.0, "medium": 1.4, "large": 2.0 })
-  readonly property real dotScale: dotSizes[dotSize] || 1.4
+  // Dot size: scales with the spacing in the shader, so wide spacing has bigger dots.
+  readonly property real dotScale: 1.4
   property real glowStrength: 0.5   // halo brightness (0 = off)
   // Grid density: fine (5 px), normal (7 px, the original), wide (10 px).
   property string density: "normal"
@@ -334,7 +319,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
-      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", size: root.dotSize, border: root.dotBorder,
+      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", border: root.dotBorder,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -375,6 +360,29 @@ Item {
     }
   }
 
+  // One way in for every setting, used by the panel directly and by the
+  // commands below. Switches take true/false or "on"/"off"; anything out of
+  // range is ignored. Returns the settings as JSON.
+  function apply(key, value) {
+    var flag = value === true || value === "on" ? 1 : (value === false || value === "off" ? 0 : -1)
+    switch (key) {
+    case "brightness": brightness = clampNumber(value, 0.2, 1, brightness); break
+    case "glowStrength": glowStrength = clampNumber(value, 0, 1, glowStrength); break
+    case "density": if (densities[value]) density = value; break
+    case "workspaceColors": if (flag >= 0) workspaceColors = flag === 1; break
+    case "border": if (flag >= 0) dotBorder = flag === 1; break
+    case "cursor": if (flag >= 0) dotCursor = flag === 1; break
+    case "shape": if (value === "block" || value === "round") squareDots = value === "block"; break
+    case "ping":
+      var n = value === "on" ? 7 : (value === "off" ? 0 : Number(value))
+      if ([0, 5, 7, 10].indexOf(n) >= 0) pingEvery = n
+      break
+    case "cursorColor": if (value === "match" || value === "" || palette[value]) cursorColor = palette[value] ? value : ""; break
+    case "color": setColor(value); break
+    }
+    return settingsJson()
+  }
+
   IpcHandler {
     target: "io.github.labrat-0.dot-matrice"
     function status(): string {
@@ -382,24 +390,16 @@ Item {
         msSinceMove: Math.round(Date.now() - root.lastMove), trail: root.trail.length })
     }
     function settings(): string { return root.settingsJson() }
-    function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.2, 1, root.brightness); return root.settingsJson() }
-    function setBorder(value: string): string { root.dotBorder = value === "on"; return root.settingsJson() }
-    function setShape(value: string): string { root.squareDots = value === "block"; return root.settingsJson() }
-    function setPing(value: string): string {
-      var n = value === "on" ? 7 : (value === "off" ? 0 : Number(value))
-      if ([0, 5, 7, 10].indexOf(n) >= 0) root.pingEvery = n
-      return root.settingsJson()
-    }
-    function setCursorColor(value: string): string {
-      if (value === "match" || palette[value]) root.cursorColor = value === "match" ? "" : value
-      return root.settingsJson()
-    }
-    function setCursor(value: string): string { root.dotCursor = value === "on"; return root.settingsJson() }
-    function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
+    function setBrightness(value: string): string { return root.apply("brightness", value) }
+    function setGlowStrength(value: string): string { return root.apply("glowStrength", value) }
+    function setDensity(name: string): string { return root.apply("density", name) }
+    function setWorkspaceColors(state: string): string { return root.apply("workspaceColors", state) }
+    function setBorder(state: string): string { return root.apply("border", state) }
+    function setCursor(state: string): string { return root.apply("cursor", state) }
+    function setShape(shape: string): string { return root.apply("shape", shape) }
+    function setPing(value: string): string { return root.apply("ping", value) }
+    function setCursorColor(name: string): string { return root.apply("cursorColor", name) }
     function setColor(name: string): string { return root.setColor(name) }
-    function setDotSize(name: string): string { if (root.dotSizes[name]) root.dotSize = name; return root.settingsJson() }
-    function setDensity(name: string): string { if (root.densities[name]) root.density = name; return root.settingsJson() }
-    function setWorkspaceColors(state: string): string { if (state === "on" || state === "off") root.workspaceColors = state === "on"; return root.settingsJson() }
   }
 
   Variants {
