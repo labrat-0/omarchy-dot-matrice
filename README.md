@@ -131,9 +131,9 @@ settles at once. Off, your normal pointer comes back.
 The Ping tile sets how often a resting pointer twinkles, so you can find it without moving it:
 every 5, 7 or 10 seconds for as long as you leave it, or off.
 
-The swatch next to the switch sets the pointer's color. A ring of dots means "match my dots", so it
-follows whichever dot color you pick; click it to step through the colors for the pointer alone
-(right-click steps back). Scrolling over the swatch also steps: up for the next color, down for the previous. From the command line: `setCursorColor teal` or `setCursorColor match`.
+The Pointer color tile sets its color: Match follows whichever dot color you pick, or step through
+the colors for the pointer alone. From the command line: `setCursorColor teal` or
+`setCursorColor match`.
 
 It works through `bin/dot-cursor.py`, which runs only while the switch is on. It writes two small
 cursor themes into your icon folder (`~/.local/share/icons/DotMatrice-Cursor-rest` and
