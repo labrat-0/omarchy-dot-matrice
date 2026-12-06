@@ -43,7 +43,7 @@ BarWidget {
       brightness: num(d.brightness, 1, 0.2, 1), glow: num(d.glow, 0.25, 0, 1),
       glowStrength: num(d.glowStrength, 0.35, 0, 1), waves: num(d.waves, 0, 0, 1),
       density: ["fine", "normal", "wide"].indexOf(d.density) >= 0 ? d.density : "normal",
-      workspaceColors: d.workspaceColors === true,
+      workspaceColors: d.workspaceColors === true, cursor: d.cursor === true,
       animationsOn: d.animationsOn === true, themeActive: d.themeActive === true,
       colorName: palette[d.color] ? d.color : "white", palette: palette
     }
@@ -137,6 +137,7 @@ BarWidget {
     var density = String(setting("dotDensity", "normal"))
     if (density !== "normal") setDensity(density)
     if (setting("dotWorkspaceColors", false) === true) setDotsOption("workspaceColors", "setWorkspaceColors", true)
+    if (setting("dotCursor", false) === true) setDotsOption("cursor", "setCursor", true)
   }
   // The shell replaces this widget's whole entry on every write, so always
   // write the complete set from the current state, never one key alone.
@@ -149,7 +150,8 @@ BarWidget {
       dotGlowStrength: Math.round(dots.glowStrength * 100) / 100,
       dotWaves: Math.round(dots.waves * 100) / 100,
       dotDensity: dots.density,
-      dotWorkspaceColors: dots.workspaceColors === true
+      dotWorkspaceColors: dots.workspaceColors === true,
+      dotCursor: dots.cursor === true
     })
   }
   function save(key, value) { persist() }
@@ -409,6 +411,55 @@ BarWidget {
           text: "COLOR PER WORKSPACE  " + (root.dots && root.dots.workspaceColors ? "ON" : "OFF")
           lit: root.dots && root.dots.workspaceColors
           onClicked: if (root.dots) root.setDotsOption("workspaceColors", "setWorkspaceColors", !root.dots.workspaceColors)
+        }
+
+        // The dot pointer: a little picture of it in the panel; click to turn it on or off.
+        Rectangle {
+          id: cursorChip
+          width: parent.width
+          implicitHeight: Style.space(22)
+          radius: Style.space(3)
+          readonly property bool lit: root.dots && root.dots.cursor === true
+          color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13) : "transparent"
+          border.width: 1
+          border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
+          Row {
+            anchors.centerIn: parent
+            spacing: Style.space(8)
+            Grid {
+              id: miniCursor
+              columns: 7
+              spacing: 1
+              anchors.verticalCenter: parent.verticalCenter
+              Repeater {
+                model: 49
+                Rectangle {
+                  readonly property int ci: index % 7
+                  readonly property int cj: Math.floor(index / 7)
+                  readonly property bool block: ci >= 2 && ci <= 4 && cj >= 2 && cj <= 4
+                  readonly property bool arm: (ci === 3 || cj === 3) && !block
+                  width: 2; height: 2; radius: 1
+                  color: cursorChip.lit ? root.accent : root.ink
+                  opacity: block ? 1 : (arm ? 0.5 : 0)
+                }
+              }
+            }
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: "DOT CURSOR  " + (cursorChip.lit ? "ON" : "OFF")
+              color: cursorChip.lit ? root.accent : root.ink
+              font.family: root.face
+              font.pixelSize: Style.font.caption - 1
+              font.letterSpacing: 1
+              font.bold: cursorChip.lit
+            }
+          }
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: if (root.dots) root.setDotsOption("cursor", "setCursor", !cursorChip.lit)
+          }
         }
 
         SliderRow {

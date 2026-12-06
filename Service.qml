@@ -119,6 +119,24 @@ Item {
     trail = [{ x: x, y: y, t: t }].concat(trail).slice(0, 12)
   }
 
+  // The dot pointer: bin/dot-cursor.py runs while this is on, and the default
+  // pointer is restored when it stops (the helper also restores on SIGTERM).
+  property bool dotCursor: false
+  readonly property string cursorHelper: {
+    var u = Qt.resolvedUrl("bin/dot-cursor.py").toString()
+    return u.indexOf("file://") === 0 ? decodeURIComponent(u.substring(7)) : ""
+  }
+  Process {
+    id: cursorProc
+    command: ["python3", "-I", root.cursorHelper, "run"]
+    running: root.dotCursor && root.cursorHelper !== ""
+    onRunningChanged: if (!running) restoreCursor.running = true
+  }
+  Process {
+    id: restoreCursor
+    command: ["hyprctl", "setcursor", "default", "24"]
+  }
+
   // Global cursor position (logical px) from Hyprland, polled while active.
   property point cursor: Qt.point(-9999, -9999)
   property real lastMove: 0
@@ -192,7 +210,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glow: root.glow, glowStrength: root.glowStrength, waves: root.waves, density: root.density,
-      workspaceColors: root.workspaceColors,
+      workspaceColors: root.workspaceColors, cursor: root.dotCursor,
       animationsOn: root.animationsOn, color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -238,6 +256,7 @@ Item {
     function setGlow(value: string): string { root.glow = root.clampNumber(value, 0, 1, root.glow); return root.settingsJson() }
     function setContrast(value: string): string { root.contrast = root.clampNumber(value, 1, 12, root.contrast); return root.settingsJson() }
     function setDotSize(value: string): string { root.dotScale = root.clampNumber(value, 0.5, 2.5, root.dotScale); return root.settingsJson() }
+    function setCursor(value: string): string { root.dotCursor = value === "on"; return root.settingsJson() }
     function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
     function setWaves(value: string): string { root.waves = root.clampNumber(value, 0, 1, root.waves); return root.settingsJson() }
     function setColor(name: string): string { root.setPreview(""); return root.setColor(name) }

@@ -112,6 +112,17 @@ are off they stay off. The cursor effects are not animations in that sense and a
 **Color per workspace** gives workspace 1 the theme's color, workspace 2 the next color in
 the palette, and so on; each monitor shows its own workspace's color.
 
+## Dot pointer
+
+The panel has a DOT CURSOR switch. On, your pointer becomes a small white block of dots with a
+crosshair. While the pointer is still, a ring of dots pulses around it so it is easy to find, and
+it returns to the plain dots as soon as you move. Off, your normal pointer comes back at once.
+
+It works through `bin/dot-cursor.py`, which runs only while the switch is on. The first time, it
+writes five small cursor themes into your icon folder (`~/.local/share/icons/DotMatrice-Cursor-*`).
+It checks the pointer position through Hyprland's own socket and changes the cursor only when
+needed. Turning it off, reloading the shell, or stopping the helper restores the default pointer.
+
 ## Performance
 
 It redraws at 30 fps only while the mouse is moving and for a moment after, then holds a still
