@@ -406,59 +406,64 @@ BarWidget {
           onPicked: function(name) { root.setDensity(name) }
         }
 
-        Chip {
+        // Two switches side by side; each lights up when on, so no ON/OFF text.
+        Row {
           width: parent.width
-          text: "COLOR PER WORKSPACE  " + (root.dots && root.dots.workspaceColors ? "ON" : "OFF")
-          lit: root.dots && root.dots.workspaceColors
-          onClicked: if (root.dots) root.setDotsOption("workspaceColors", "setWorkspaceColors", !root.dots.workspaceColors)
-        }
+          spacing: Style.space(4)
 
-        // The dot pointer: a little picture of it in the panel; click to turn it on or off.
-        Rectangle {
-          id: cursorChip
-          width: parent.width
-          implicitHeight: Style.space(22)
-          radius: Style.space(3)
-          readonly property bool lit: root.dots && root.dots.cursor === true
-          color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13) : "transparent"
-          border.width: 1
-          border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
-          Row {
-            anchors.centerIn: parent
-            spacing: Style.space(8)
-            Grid {
-              id: miniCursor
-              columns: 7
-              spacing: 1
-              anchors.verticalCenter: parent.verticalCenter
-              Repeater {
-                model: 49
-                Rectangle {
-                  readonly property int ci: index % 7
-                  readonly property int cj: Math.floor(index / 7)
-                  readonly property bool block: ci >= 2 && ci <= 4 && cj >= 2 && cj <= 4
-                  readonly property bool arm: (ci === 3 || cj === 3) && !block
-                  width: 2; height: 2; radius: 1
-                  color: cursorChip.lit ? root.accent : root.ink
-                  opacity: block ? 1 : (arm ? 0.5 : 0)
+          Chip {
+            width: (parent.width - Style.space(4)) / 2
+            text: "PER WORKSPACE"
+            lit: root.dots && root.dots.workspaceColors
+            onClicked: if (root.dots) root.setDotsOption("workspaceColors", "setWorkspaceColors", !root.dots.workspaceColors)
+          }
+
+          // The dot pointer, with a little picture of it.
+          Rectangle {
+            id: cursorChip
+            width: (parent.width - Style.space(4)) / 2
+            implicitHeight: Style.space(20)
+            radius: Style.space(3)
+            readonly property bool lit: root.dots && root.dots.cursor === true
+            color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13) : "transparent"
+            border.width: 1
+            border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
+            Row {
+              anchors.centerIn: parent
+              spacing: Style.space(6)
+              Grid {
+                columns: 7
+                spacing: 1
+                anchors.verticalCenter: parent.verticalCenter
+                Repeater {
+                  model: 49
+                  Rectangle {
+                    readonly property int ci: index % 7
+                    readonly property int cj: Math.floor(index / 7)
+                    readonly property bool block: ci >= 2 && ci <= 4 && cj >= 2 && cj <= 4
+                    readonly property bool arm: (ci === 3 || cj === 3) && !block
+                    width: 2; height: 2; radius: 1
+                    color: cursorChip.lit ? root.accent : root.ink
+                    opacity: block ? 1 : (arm ? 0.5 : 0)
+                  }
                 }
               }
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: "CURSOR"
+                color: cursorChip.lit ? root.accent : root.ink
+                font.family: root.face
+                font.pixelSize: Style.font.caption - 1
+                font.letterSpacing: 1
+                font.bold: cursorChip.lit
+              }
             }
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
-              text: "DOT CURSOR  " + (cursorChip.lit ? "ON" : "OFF")
-              color: cursorChip.lit ? root.accent : root.ink
-              font.family: root.face
-              font.pixelSize: Style.font.caption - 1
-              font.letterSpacing: 1
-              font.bold: cursorChip.lit
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: if (root.dots) root.setDotsOption("cursor", "setCursor", !cursorChip.lit)
             }
-          }
-          MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: if (root.dots) root.setDotsOption("cursor", "setCursor", !cursorChip.lit)
           }
         }
 
