@@ -9,8 +9,9 @@ import qs.Commons
 // Live wallpaper for the Dot Matrice theme: the mickdonahue.io dot field drawn
 // full screen on the desktop layer. It exists only while the theme is active.
 // Like the site, the dots follow the mouse anywhere on screen: the cursor
-// position comes from Hyprland's request socket (30 times a second, no process
-// spawned), so it works over windows too. Unlike the site there are no
+// position comes from Hyprland's request socket (30 times a second while the
+// pointer moves, 10 while it rests, no process spawned), so it works over
+// windows too. Unlike the site there are no
 // background waves: the grid stays still and straight, only the dots near the
 // pointer brighten and move aside, then settle back. It redraws at 30 fps only
 // around mouse movement and holds a still frame otherwise.
@@ -138,9 +139,21 @@ Item {
     var u = Qt.resolvedUrl("bin/dot-cursor.py").toString()
     return u.indexOf("file://") === 0 ? decodeURIComponent(u.substring(7)) : ""
   }
+  // The helper runs as /usr/bin/python3 -I -S -B with only the variables it
+  // needs: HOME and XDG_DATA_HOME to find the icon folder, and the two Hyprland
+  // ones so `hyprctl setcursor` reaches this session. It stops itself if the
+  // shell dies, and puts the default pointer back as it goes.
+  readonly property var helperEnv: {
+    var e = { "HOME": Quickshell.env("HOME") || "" }
+    var keep = ["XDG_DATA_HOME", "XDG_RUNTIME_DIR", "HYPRLAND_INSTANCE_SIGNATURE"]
+    for (var i = 0; i < keep.length; i++) { var v = Quickshell.env(keep[i]); if (v) e[keep[i]] = v }
+    return e
+  }
   Process {
     id: cursorProc
-    command: ["python3", "-I", root.cursorHelper, "run", root.cursorHex]
+    command: ["/usr/bin/python3", "-I", "-S", "-B", "--", root.cursorHelper, "run", root.cursorHex]
+    clearEnvironment: true
+    environment: root.helperEnv
     onRunningChanged: if (!running) restoreCursor.running = true
   }
   // Start and stop with the switch; a new color restarts it, after the old one
@@ -151,8 +164,25 @@ Item {
   Timer { id: cursorRestart; interval: 500; repeat: false; onTriggered: root.syncCursor() }
   Process {
     id: restoreCursor
-    command: ["hyprctl", "setcursor", "default", "24"]
+    command: ["/usr/bin/hyprctl", "setcursor", "default", "24"]
+    clearEnvironment: true
+    environment: root.helperEnv
   }
+
+  // Every short command gets a deadline: SIGTERM after 3 s, SIGKILL 2 s later.
+  // (The pointer helper is meant to run for as long as the switch is on.)
+  component Deadline: Timer {
+    required property var proc
+    property int ticks: 0
+    interval: 1000
+    repeat: true
+    running: proc.running
+    onRunningChanged: ticks = 0
+    onTriggered: { ticks += 1; if (ticks === 3) proc.signal(15); else if (ticks === 5) proc.signal(9) }
+  }
+  Deadline { proc: restoreCursor }
+  Deadline { proc: readBackground }
+  Deadline { proc: findBackground }
 
   // Global cursor position (logical px) from Hyprland, polled while active.
   property point cursor: Qt.point(-9999, -9999)
@@ -180,11 +210,14 @@ Item {
     }
   }
 
+  // 30 times a second while the pointer moved in the last two seconds, 10 times
+  // a second while it rests (a first move then starts the trail within 0.1 s).
+  property real polledAt: 0
   Timer {
-    interval: 33
+    interval: root.polledAt - root.lastMove < 2000 ? 33 : 100
     repeat: true
     running: root.themeActive
-    onTriggered: if (!hypr.connected) hypr.connected = true
+    onTriggered: { root.polledAt = Date.now(); if (!hypr.connected) hypr.connected = true }
   }
 
   // The dot border: the grid lights up around the focused window. Its place
@@ -226,6 +259,44 @@ Item {
     running: root.themeActive && root.dotBorder
     onTriggered: if (!hyprFocus.connected) hyprFocus.connected = true
   }
+
+  // Is the resting pointer over a window? Then the wallpaper's ping is hidden
+  // behind it, so it is skipped instead of redrawing the screen for nothing.
+  // Asked once when the pointer comes to rest and again at each ping.
+  property bool pointerCovered: false
+  property string clientsBuffer: ""
+  function noteClients(text) {
+    var list = JSON.parse(text)
+    if (!Array.isArray(list)) return
+    var shown = {}
+    var mons = Hyprland.monitors.values
+    for (var m = 0; m < mons.length; m++) if (mons[m].activeWorkspace) shown[mons[m].activeWorkspace.id] = true
+    var x = root.cursor.x, y = root.cursor.y, covered = false
+    for (var i = 0; i < list.length && !covered; i++) {
+      var c = list[i]
+      if (!c || c.mapped === false || c.hidden === true || !c.workspace || !shown[c.workspace.id]) continue
+      if (!Array.isArray(c.at) || !Array.isArray(c.size)) continue
+      covered = x >= c.at[0] && y >= c.at[1] && x < c.at[0] + c.size[0] && y < c.at[1] + c.size[1]
+    }
+    pointerCovered = covered
+  }
+  Socket {
+    id: hyprClients
+    path: root.hyprSocket
+    onConnectedChanged: if (connected) { root.clientsBuffer = ""; write("j/clients"); flush() }
+    parser: SplitParser {
+      splitMarker: ""
+      onRead: function(data) {
+        root.clientsBuffer = (root.clientsBuffer + data).slice(0, 262144)
+        try { root.noteClients(root.clientsBuffer) } catch (e) { return }   // wait for the rest
+        root.clientsBuffer = ""
+        hyprClients.connected = false
+      }
+    }
+  }
+  function checkCovered() { if (dotCursor && pingEvery > 0 && !hyprClients.connected) hyprClients.connected = true }
+  onLastMoveChanged: { pointerCovered = false; restCheck.restart() }
+  Timer { id: restCheck; interval: 600; onTriggered: root.checkCovered() }
 
   // `omarchy-shell io.github.labrat-0.dot-matrice status` for troubleshooting.
   // Look settings, adjustable live (the panel drives them over IPC).
@@ -299,7 +370,7 @@ Item {
       onStreamFinished: {
         var path = String(foundOut.text || "").split("\n")[0].trim()
         if (path.indexOf(root.stateDir + "/theme/backgrounds/") === 0 && path.length < 512)
-          Quickshell.execDetached(["omarchy", "theme", "bg", "set", path])
+          Quickshell.execDetached(["/usr/bin/omarchy", "theme", "bg", "set", path])
       }
     }
   }
@@ -348,7 +419,6 @@ Item {
 
       readonly property var monitor: Hyprland.monitorFor(modelData)
       readonly property var workspace: monitor ? monitor.activeWorkspace : null
-      readonly property int windowCount: workspace && workspace.toplevels ? workspace.toplevels.values.length : 0
       property real now: Date.now()
       readonly property bool moving: now - root.lastMove < 2000
       // Only the mouse moves the dots, so redraw only around mouse activity.
@@ -361,7 +431,8 @@ Item {
       // Each ping lasts up to 4 s, and leaves at least 1.5 s of rest before the next.
       readonly property real pingLength: Math.min(4000, root.pingEvery * 1000 - 1500)
       readonly property real pingAge: root.pingEvery > 0 ? (restFor - 700) % (root.pingEvery * 1000) : 0
-      readonly property bool pulsing: root.dotCursor && root.pingEvery > 0 && visible && restFor > 700 && pingAge < pingLength
+      readonly property bool pulsing: root.dotCursor && root.pingEvery > 0 && !root.pointerCovered
+        && visible && restFor > 700 && pingAge < pingLength
       readonly property real pulseNow: !pulsing ? 0
         : 0.7 * Math.min(1, pingAge / 300) * Math.min(1, (pingLength - pingAge) / 500)
             * (0.5 - 0.5 * Math.cos(2 * Math.PI * pingAge / 1800))
@@ -432,9 +503,10 @@ Item {
         Behavior on mouseK { NumberAnimation { duration: field.mouseK > 0.5 ? 450 : 160; easing.type: Easing.OutCubic } }
       }
 
-      // 30 fps clock, running only while the desktop is visible.
+      // The clock: 30 fps around pointer movement, 20 fps for the slow ping alone,
+      // and only while the desktop is visible.
       Timer {
-        interval: 33
+        interval: win.moving || win.trailing ? 33 : 50
         repeat: true
         running: win.live
         property real last: 0
@@ -446,7 +518,17 @@ Item {
         }
       }
 
-      Timer { interval: 250; repeat: true; running: win.visible && !win.live; onTriggered: win.now = Date.now() }
+      // While still, nothing ticks at all. With pings on, one timer wakes exactly
+      // when the next ping is due.
+      readonly property real nextPingIn: restFor < 700 ? 700 - restFor
+        : root.pingEvery * 1000 - ((restFor - 700) % (root.pingEvery * 1000))
+      Timer {
+        id: pingWake
+        repeat: false
+        interval: Math.max(30, Math.round(win.nextPingIn) + 5)
+        running: win.visible && !win.live && root.dotCursor && root.pingEvery > 0
+        onTriggered: { root.checkCovered(); win.now = Date.now(); if (!win.live) restart() }
+      }
 
     }
   }

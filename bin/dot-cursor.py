@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Dot Matrice pointer: a block of dots with a small crosshair, each dot with a dark rim so
-it shows on light and dark pages alike.
+"""Dot Matrice pointer: a crosshair of dots around one precise center dot, a slim beam of dots
+over text, and the crosshair with a ring of dots over links. Every dot has a dark rim, so it
+shows on light and dark pages alike.
 
   dot-cursor.py run [rrggbb]   show the dot pointer (white unless a color is given) until
                                SIGTERM, which puts the default pointer back
 
 It writes one cursor theme into the user's icon folder (DotMatrice-Cursor-rest), asks Hyprland
 to use it, and then just waits. It never polls, and never switches pointers while it runs, so
-Hyprland can keep the pointer hidden while you type.
+Hyprland can keep the pointer hidden while you type. Files are written through directory
+descriptors (never through a link, only into folders this user owns) and swapped in atomically.
+It stops if the shell that started it dies.
 """
 import math, os, re, signal, struct, subprocess, sys, threading
 
@@ -120,7 +123,7 @@ def image(size, rows, hot, delay):
     return head + bytes(px)
 
 
-def write_cursor(path, images):
+def cursor_bytes(images):
     """images: list of (size, rows, delay). One Xcursor file; several images of a size animate."""
     blobs = [(s, image(s, rows, s // 2, delay)) for s, rows, delay in images]
     offset = 16 + 12 * len(blobs)
@@ -129,37 +132,104 @@ def write_cursor(path, images):
         toc += struct.pack("<III", 0xFFFD0002, s, offset)
         body += data
         offset += len(data)
-    with open(path, "wb") as f:
-        f.write(b"Xcur" + struct.pack("<III", 16, 0x00010000, len(blobs)) + toc + body)
+    return b"Xcur" + struct.pack("<III", 16, 0x00010000, len(blobs)) + toc + body
+
+
+NOFOLLOW_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+def own_dir(parent_fd, name):
+    """Open (making it if needed) a directory under parent_fd that is a real directory owned
+    by this user, never a link. Returns its descriptor."""
+    try:
+        os.mkdir(name, 0o755, dir_fd=parent_fd)
+    except FileExistsError:
+        pass
+    fd = os.open(name, NOFOLLOW_DIR, dir_fd=parent_fd)
+    if os.fstat(fd).st_uid != os.getuid():
+        os.close(fd)
+        raise PermissionError(f"{name} is not owned by this user")
+    return fd
+
+
+def put(dir_fd, name, data):
+    """Write a file inside dir_fd: a fresh temporary file (never through a link), then an atomic
+    rename over the old one."""
+    tmp = f".{name}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644, dir_fd=dir_fd)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except BaseException:
+        try:
+            os.unlink(tmp, dir_fd=dir_fd)
+        except OSError:
+            pass
+        raise
 
 
 def generate(hexcolor):
-    theme_dir = os.path.join(icons_dir(), f"{THEME}-rest")
-    index = os.path.join(theme_dir, "index.theme")
+    """Write the theme into ~/.local/share/icons/DotMatrice-Cursor-rest (or under XDG_DATA_HOME),
+    unless it is already there for this color."""
     stamp = f"Version={VERSION}-{hexcolor}"
-    if os.path.exists(index) and stamp in open(index).read():
-        return
-    color = tuple(int(hexcolor[i:i + 2], 16) for i in (0, 2, 4))
-    os.makedirs(os.path.join(theme_dir, "cursors"), exist_ok=True)
-    pictures = {}
-    for name, shape in SHAPES.items():
-        if shape not in pictures:
-            pictures[shape] = [(s, render(s, shape(s), color), 0) for s in SIZES]
-        write_cursor(os.path.join(theme_dir, "cursors", name), pictures[shape])
-    with open(index, "w") as f:
-        f.write(f"[Icon Theme]\nName={THEME}-rest\nComment=Dot Matrice pointer\nInherits=default\n{stamp}\n")
+    icons = icons_dir()
+    os.makedirs(icons, mode=0o755, exist_ok=True)
+    icons_fd = os.open(icons, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    theme_fd = cursors_fd = -1
+    try:
+        theme_fd = own_dir(icons_fd, f"{THEME}-rest")
+        try:
+            fd = os.open("index.theme", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=theme_fd)
+            with os.fdopen(fd, "rb") as f:
+                if stamp.encode() in f.read(4096):
+                    return
+        except OSError:
+            pass
+        cursors_fd = own_dir(theme_fd, "cursors")
+        color = tuple(int(hexcolor[i:i + 2], 16) for i in (0, 2, 4))
+        pictures = {}
+        for name, shape in SHAPES.items():
+            if shape not in pictures:
+                pictures[shape] = cursor_bytes([(s, render(s, shape(s), color), 0) for s in SIZES])
+            put(cursors_fd, name, pictures[shape])
+        put(theme_fd, "index.theme",
+            f"[Icon Theme]\nName={THEME}-rest\nComment=Dot Matrice pointer\nInherits=default\n{stamp}\n".encode())
+    finally:
+        for fd in (cursors_fd, theme_fd, icons_fd):
+            if fd >= 0:
+                os.close(fd)
 
 
 def setcursor(name, size):
-    subprocess.run(["hyprctl", "setcursor", name, size],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        subprocess.run(["/usr/bin/hyprctl", "setcursor", name, size], timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def die_with_parent():
+    """Ask Linux to send SIGTERM if the shell that started this dies, so a crashed shell never
+    leaves the dot pointer behind (the SIGTERM handler puts the default pointer back)."""
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(1, signal.SIGTERM, 0, 0, 0)   # PR_SET_PDEATHSIG
+        if os.getppid() == 1:                    # the parent was already gone
+            os.kill(os.getpid(), signal.SIGTERM)
+    except (OSError, AttributeError):
+        pass
 
 
 def run(hexcolor):
-    generate(hexcolor)
     done = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: done.set())
     signal.signal(signal.SIGINT, lambda *_: done.set())
+    die_with_parent()
+    if done.is_set():
+        return
+    generate(hexcolor)
     setcursor(f"{THEME}-rest", SET_SIZE)
     try:
         while not done.wait(3600):

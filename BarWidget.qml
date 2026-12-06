@@ -6,15 +6,14 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// The Dot Matrice panel (formerly OmaDots): one panel for how the desktop
-// looks. It drives this plugin's wallpaper service and, when installed,
-// OmaFade, both over their IPC targets:
-//   Dot Matrice (io.github.labrat-0.dot-matrice)  color, density, brightness,
-//                                                 cursor trail, color per workspace
-//   OmaFade     (io.github.labrat-0.omafade)      window opacity and borders
-// Its only state is the dot settings, saved
-// in its own bar entry and pushed to the wallpaper when the panel first hears
-// from it. A missing plugin just grays out its section with a hint.
+// OmaDots: one panel of dot tiles for how the desktop looks. It drives this
+// plugin's wallpaper service and, when installed, OmaFade, both over their IPC
+// targets:
+//   io.github.labrat-0.dot-matrice  dots, the dot pointer, the dot border
+//   io.github.labrat-0.omafade      window opacity and the native border
+// Its only state is the settings, saved in its own bar entry and pushed to the
+// wallpaper when the panel first hears from it. A tile whose plugin is missing
+// is dimmed and says so.
 BarWidget {
   id: root
 
@@ -98,7 +97,7 @@ BarWidget {
     var m = outbox[0]
     outbox = outbox.slice(1)
     sender.target = m.target
-    sender.command = ["omarchy-shell", m.target, m.method].concat(m.arg !== "" ? [m.arg] : [])
+    sender.command = ["/usr/bin/omarchy-shell", m.target, m.method].concat(m.arg !== "" ? [m.arg] : [])
     sender.running = true
   }
 
@@ -144,21 +143,7 @@ BarWidget {
     if (fade.globalBorderless !== nativeHidden) toggleBorderless()
   }
   Timer { id: nativeWait; repeat: false; onTriggered: root.applyNative() }
-  // The dot pointer's picture: the block of 3x3 dots and the crosshair arms, as
-  // bin/dot-cursor.py draws them at 32 px (spacing 7.5% of the size).
-  readonly property var cursorSprite: {
-    var size = 32, c = (size - 1) / 2, sp = size * 0.075, out = []
-    for (var gy = -1; gy <= 1; gy++) for (var gx = -1; gx <= 1; gx++)
-      out.push({ x: c + gx * sp, y: c + gy * sp, r: Math.max(0.9, size * 0.04), o: 1 })
-    var ar = Math.max(0.6, size * 0.028)
-    for (var k = 2; k * sp / size <= 0.34; k++) {
-      out.push({ x: c + k * sp, y: c, r: ar, o: 0.8 }, { x: c - k * sp, y: c, r: ar, o: 0.8 },
-               { x: c, y: c + k * sp, r: ar, o: 0.8 }, { x: c, y: c - k * sp, r: ar, o: 0.8 })
-    }
-    return out
-  }
   // The pointer's color: "" follows the dot color, otherwise a palette color.
-  // Clicking the swatch steps forward through "match" and then every color.
   function setCursorColor(name) {
     if (!dots) return
     var copy = Object.assign({}, dots); copy.cursorColor = name; dots = copy
@@ -235,13 +220,13 @@ BarWidget {
 
   Process {
     id: dotsPoll
-    command: ["omarchy-shell", root.dotsId, "settings"]
+    command: ["/usr/bin/omarchy-shell", root.dotsId, "settings"]
     stdout: StdioCollector { id: dotsOut; waitForEnd: true }
     onExited: function(code) { root.applyDots(code === 0 ? dotsOut.text : "") }
   }
   Process {
     id: fadePoll
-    command: ["omarchy-shell", root.fadeId, "status"]
+    command: ["/usr/bin/omarchy-shell", root.fadeId, "status"]
     stdout: StdioCollector { id: fadeOut; waitForEnd: true }
     onExited: function(code) { root.applyFade(code === 0 ? fadeOut.text : "") }
   }
@@ -275,13 +260,12 @@ BarWidget {
   ProcWatch { proc: dotsPoll }
   ProcWatch { proc: fadePoll }
   ProcWatch { proc: sender; onAbandoned: { sender.target = ""; root.pump() } }
-  // Once at start (to push the saved look), then every second while open.
-  Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true
-          onTriggered: if (root.popupOpen || !root.pushedSaved) root.refresh() }
+  // Once at start (to push the saved look), then every second while open; closed, it sleeps.
+  Timer { interval: 1000; repeat: true; running: root.popupOpen || !root.pushedSaved; triggeredOnStart: true
+          onTriggered: root.refresh() }
 
   readonly property color ink: bar ? bar.foreground : Commons.Color.foreground
   readonly property color barInk: bar ? bar.barForeground : "white"
-  readonly property color dim: Qt.darker(ink, 1.45)
   readonly property string face: bar ? bar.fontFamily : ""
   readonly property bool dotsReady: dots !== null && dots.themeActive === true
   readonly property string dotHex: dots && dots.palette ? (dots.palette[dots.colorName] || "#f4f4f5") : "#f4f4f5"
@@ -427,14 +411,14 @@ BarWidget {
   // the picture show the value: "pick" lights the one chosen, "fill" lights
   // up to the level, "lamp" is one dot for on or off.
   readonly property var tiles: [
-    { k: "color",  name: "Color",         mark: "",     art: "..###...#####.#####################.#####...###.." },
+    { k: "color",  name: "Color",         mark: "" },
     { k: "space",  name: "Spacing",       mark: "pick" },
     { k: "bright", name: "Brightness",    mark: "fill" },
     { k: "shape",  name: "Dot shape",     mark: "pick" },
     { k: "size",   name: "Dot size",      mark: "pick" },
     { k: "work",   name: "Workspace colors", mark: "lamp" },
     { k: "cursor", name: "Dot pointer",   mark: "lamp" },
-    { k: "ptr",    name: "Pointer color", mark: "",     art: "...#............###..#.###.#..###............#..." },
+    { k: "ptr",    name: "Pointer color", mark: "" },
     { k: "glow",   name: "Glow",          mark: "fill" },
     { k: "ping",   name: "Ping",          mark: "pick" },
     { k: "border", name: "Window border", mark: "pick" },
