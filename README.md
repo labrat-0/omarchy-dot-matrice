@@ -63,7 +63,7 @@ Click the palette icon in the bar (the dots in your current color).
 <p align="center"><img src="panel-demo.webp" alt="The Dot Matrice panel switching colors: the dot clusters, the panel accent and the whole wallpaper change together" width="420"></p>
 
 The panel is a grid of small dot pictures, each with a one-word label, one per setting: dot color, spacing, brightness, dot
-shape, workspace colors, the dot pointer, pointer color, glow, ping, window border and window
+shape, grid pattern, workspace colors, the dot pointer, pointer color, glow, ping, window border and window
 opacity. Click a picture to step it to its next value, right-click to step back, or scroll over it. Each
 picture changes to show its value (denser or wider dots, round or square, a line, dotted or no
 border, dimmer or brighter), and hovering one names it and its value. The lit dots glow, a change rebuilds the picture dot by
@@ -86,6 +86,7 @@ Everything below can be changed live, from [the panel](#the-panel) or the comman
 | Brightness | `0.2` to `1` | `1` |
 | Trail glow | `0` (off), then `0.5` to `1.5` (the panel shows this as 0% to 100%) | `1` |
 | Density | `fine` (5 px), `normal` (7 px), `wide` (10 px) | `normal` |
+| Grid pattern | `square`, `honeycomb` (every other row shifted), `diamond` (the grid turned 45°) | `square` |
 | Color per workspace | `on`, `off` | `off` |
 
 ```bash
@@ -93,6 +94,7 @@ omarchy-shell io.github.labrat-0.dot-matrice settings          # all of the abov
 omarchy-shell io.github.labrat-0.dot-matrice setBrightness 0.8
 omarchy-shell io.github.labrat-0.dot-matrice setGlowStrength 1.25
 omarchy-shell io.github.labrat-0.dot-matrice setDensity wide
+omarchy-shell io.github.labrat-0.dot-matrice setPattern honeycomb
 omarchy-shell io.github.labrat-0.dot-matrice setWorkspaceColors on
 omarchy-shell io.github.labrat-0.dot-matrice setColor teal      # switches the theme background
 ```

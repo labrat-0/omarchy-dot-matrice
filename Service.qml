@@ -376,6 +376,10 @@ Item {
   property string density: "normal"
   readonly property var densities: ({ "fine": 5, "normal": 7, "wide": 10 })
   readonly property real spacing: densities[density] || 7
+  // Grid layout: square, honeycomb (every other row shifted, rows packed
+  // closer) or diamond (the grid turned 45 degrees). Dots stay as far apart.
+  property string pattern: "square"
+  readonly property var patterns: ["square", "honeycomb", "diamond"]
 
   // Per-workspace color: workspace N takes the Nth palette color, starting
   // from the theme's current color, so workspace 1 keeps today's look.
@@ -396,7 +400,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
-      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", border: root.dotBorder, borderMode: root.borderMode,
+      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", pattern: root.pattern, border: root.dotBorder, borderMode: root.borderMode,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -446,6 +450,7 @@ Item {
     case "brightness": brightness = clampNumber(value, 0.2, 1, brightness); break
     case "glowStrength": glowStrength = clampNumber(value, 0, 1.5, glowStrength); break
     case "density": if (densities[value]) density = value; break
+    case "pattern": if (patterns.indexOf(value) >= 0) pattern = value; break
     case "workspaceColors": if (flag >= 0) workspaceColors = flag === 1; break
     case "border":   // "line", "dots" or "none"; on/off and true/false mean dots/line
       var mode = flag === 1 ? "dots" : (flag === 0 ? "line" : String(value))
@@ -473,6 +478,7 @@ Item {
     function setBrightness(value: string): string { return root.apply("brightness", value) }
     function setGlowStrength(value: string): string { return root.apply("glowStrength", value) }
     function setDensity(name: string): string { return root.apply("density", name) }
+    function setPattern(name: string): string { return root.apply("pattern", name) }
     function setWorkspaceColors(state: string): string { return root.apply("workspaceColors", state) }
     function setBorder(state: string): string { return root.apply("border", state) }
     function setCursor(state: string): string { return root.apply("cursor", state) }
@@ -567,6 +573,7 @@ Item {
         property vector4d age4567: Qt.vector4d(ta(4), ta(5), ta(6), ta(7))
         property vector4d age89AB: Qt.vector4d(ta(8), ta(9), ta(10), ta(11))
         property real spacing: root.spacing
+        property real pattern: Math.max(0, root.patterns.indexOf(root.pattern))
         property real dpr: win.modelData && win.modelData.devicePixelRatio > 0 ? win.modelData.devicePixelRatio : 1
         property size size: Qt.size(width, height)
         property point mouse: win.local

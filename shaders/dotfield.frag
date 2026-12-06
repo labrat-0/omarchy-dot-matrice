@@ -41,6 +41,7 @@ layout(std140, binding = 0) uniform buf {
   vec4 tint;        // the one dot color (monochrome)
   vec4 winRect;     // focused window: x y w h in this screen's logical px (w = 0: none)
   vec4 usable;      // the screen minus what bars reserve: x y w h, logical px (the border stays inside)
+  float pattern;    // the grid layout: 0 square, 1 honeycomb, 2 diamond (same distance between dots)
 };
 
 // The pointer's trail at s0, like smoke behind a meteor: x = how lit, y = how
@@ -76,7 +77,13 @@ float hash(vec2 p) {
 void main() {
   float gap = clamp(spacing, 4.0, 14.0);
   vec2 s = qt_TexCoord0 * size;             // logical px, top-left origin
-  vec2 cell = floor(s / gap);
+  // Every layout is rows of dots: a column step, a row step, and every other
+  // row shifted by `off` of a step. Square is the plain grid; honeycomb shifts
+  // rows by half and packs them closer; diamond is the grid turned 45 degrees.
+  vec2 stepXY = pattern < 0.5 ? vec2(gap) : (pattern < 1.5 ? vec2(gap, gap * 0.8660) : vec2(gap * 1.4142, gap * 0.7071));
+  float off = pattern < 0.5 ? 0.0 : 0.5;
+  float row = floor(s.y / stepXY.y);
+  vec2 cell = vec2(floor(s.x / stepXY.x - off * mod(row, 2.0)), row);
   float r = 0.75 * dotScale * (gap / 7.0) * dpr;  // dot radius, device px (scales with the pitch)
   float sg = max(0.48, r * 0.6);
   float edge = min(1.0, r * r / (sg * sg) * 0.8);
@@ -96,7 +103,7 @@ void main() {
     for (int i = -3; i <= 3; i++) {
       if (!nearMouse && (abs(i) > 1 || abs(j) > 1)) continue;
       vec2 c = cell + vec2(float(i), float(j));
-      vec2 s0 = (c + 0.5) * gap;
+      vec2 s0 = vec2((c.x + 0.5 + off * mod(c.y, 2.0)) * stepXY.x, (c.y + 0.5) * stepXY.y);
       float a = 0.13;
       vec2 pos = s0;
 
