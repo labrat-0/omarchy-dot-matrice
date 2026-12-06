@@ -43,7 +43,7 @@ BarWidget {
       brightness: num(d.brightness, 1, 0.2, 1),
       glowStrength: num(d.glowStrength, 0.35, 0, 1),
       density: ["fine", "normal", "wide"].indexOf(d.density) >= 0 ? d.density : "normal",
-      workspaceColors: d.workspaceColors === true, cursor: d.cursor === true,
+      workspaceColors: d.workspaceColors === true, cursor: d.cursor === true, border: d.border === true,
       themeActive: d.themeActive === true,
       colorName: palette[d.color] ? d.color : "white", palette: palette
     }
@@ -118,6 +118,14 @@ BarWidget {
     send(dotsId, method, arg)
     persist()
   }
+  // The dot border replaces Hyprland's own border, so turning it on turns the
+  // native one off (and back on when it is switched off), through OmaFade when
+  // that is installed. Without OmaFade the native border simply stays.
+  function setDotBorder(on) {
+    if (!dots) return
+    setDotsOption("border", "setBorder", on)
+    if (fade && fade.globalBorderless !== on) toggleBorderless()
+  }
   property real borderHoldUntil: 0
   function toggleBorderless() {
     if (!fade || Date.now() < borderHoldUntil) return   // one toggle at a time
@@ -145,6 +153,7 @@ BarWidget {
     if (density !== "normal") setDensity(density)
     if (setting("dotWorkspaceColors", false) === true) setDotsOption("workspaceColors", "setWorkspaceColors", true)
     if (setting("dotCursor", false) === true) setDotsOption("cursor", "setCursor", true)
+    if (setting("dotBorder", false) === true) setDotsOption("border", "setBorder", true)
   }
   // The shell replaces this widget's whole entry on every write, so always
   // write the complete set from the current state, never one key alone.
@@ -156,7 +165,8 @@ BarWidget {
       dotGlowStrength: Math.round(dots.glowStrength * 100) / 100,
       dotDensity: dots.density,
       dotWorkspaceColors: dots.workspaceColors === true,
-      dotCursor: dots.cursor === true
+      dotCursor: dots.cursor === true,
+      dotBorder: dots.border === true
     })
   }
   function save(key, value) { persist() }
@@ -403,14 +413,14 @@ BarWidget {
           onPicked: function(name) { root.setDensity(name) }
         }
 
-        // Two switches side by side; each lights up when on, so no ON/OFF text.
+        // Three switches side by side; each lights up when on, so no ON/OFF text.
         Row {
           width: parent.width
           spacing: Style.space(4)
 
           Chip {
-            width: (parent.width - Style.space(4)) / 2
-            text: "PER WORKSPACE"
+            width: (parent.width - Style.space(8)) / 3
+            text: "WORKSPACE"
             lit: root.dots && root.dots.workspaceColors
             onClicked: if (root.dots) root.setDotsOption("workspaceColors", "setWorkspaceColors", !root.dots.workspaceColors)
           }
@@ -418,7 +428,7 @@ BarWidget {
           // The dot pointer, with a little picture of it.
           Rectangle {
             id: cursorChip
-            width: (parent.width - Style.space(4)) / 2
+            width: (parent.width - Style.space(8)) / 3
             implicitHeight: Style.space(20)
             radius: Style.space(3)
             readonly property bool lit: root.dots && root.dots.cursor === true
@@ -460,6 +470,53 @@ BarWidget {
               anchors.fill: parent
               cursorShape: Qt.PointingHandCursor
               onClicked: if (root.dots) root.setDotsOption("cursor", "setCursor", !cursorChip.lit)
+            }
+          }
+
+          // The dot border: the grid lights up around the focused window.
+          Rectangle {
+            id: borderChip
+            width: (parent.width - Style.space(8)) / 3
+            implicitHeight: Style.space(20)
+            radius: Style.space(3)
+            readonly property bool lit: root.dots && root.dots.border === true
+            color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13) : "transparent"
+            border.width: 1
+            border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
+            Row {
+              anchors.centerIn: parent
+              spacing: Style.space(6)
+              Grid {
+                columns: 7
+                spacing: 1
+                anchors.verticalCenter: parent.verticalCenter
+                Repeater {
+                  model: 49
+                  Rectangle {
+                    readonly property int ci: index % 7
+                    readonly property int cj: Math.floor(index / 7)
+                    readonly property bool frame: ci === 0 || ci === 6 || cj === 0 || cj === 6
+                    width: 2; height: 2; radius: 1
+                    color: borderChip.lit ? root.accent : root.ink
+                    opacity: frame ? 1 : 0
+                  }
+                }
+              }
+              Text {
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: "BORDER"
+                color: borderChip.lit ? root.accent : root.ink
+                font.family: root.face
+                font.pixelSize: Style.font.caption - 1
+                font.letterSpacing: 1
+                font.bold: borderChip.lit
+              }
+            }
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.setDotBorder(!borderChip.lit)
             }
           }
         }
@@ -550,13 +607,7 @@ BarWidget {
           width: parent.width
           spacing: Style.space(4)
           Chip {
-            width: (parent.width - Style.space(4) * 2) / 3
-            text: "BORDERLESS"
-            lit: root.fade && root.fade.globalBorderless
-            onClicked: root.toggleBorderless()
-          }
-          Chip {
-            width: (parent.width - Style.space(4) * 2) / 3
+            width: (parent.width - Style.space(4)) / 2
             // Applies to every open window and to windows opened afterwards.
             text: "ALL " + (root.fade ? root.fade.level : 100)
             lit: root.fade && root.fade.defaultLevel > 0 && root.fade.defaultLevel === root.fade.level
@@ -566,7 +617,7 @@ BarWidget {
             }
           }
           Chip {
-            width: (parent.width - Style.space(4) * 2) / 3
+            width: (parent.width - Style.space(4)) / 2
             text: "ALL SOLID"
             onClicked: {
               root.send(root.fadeId, "clear")

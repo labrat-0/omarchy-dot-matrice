@@ -65,7 +65,7 @@ Click the palette icon in the bar (the dots in your current color).
   it), density (fine, normal, wide), color per workspace, and sliders for brightness, the trail
   glow.
 - **Window** (needs OmaFade): opacity of the focused window with presets, ALL to set every
-  window and every new one to that level, BORDERLESS, and ALL SOLID. Video apps and sites always
+  window and every new one to that level, and ALL SOLID. Video apps and sites always
   stay solid. Without OmaFade this section is greyed out.
 
 Sliders follow the mouse and the scroll wheel; right-click one to reset it. The panel saves its
@@ -102,6 +102,16 @@ together, so the trail stays just as distinct at any level.
 
 **Color per workspace** gives workspace 1 the theme's color, workspace 2 the next color in
 the palette, and so on; each monitor shows its own workspace's color.
+
+## Dot border
+
+The BORDER switch replaces the window border with one made of dots: the single row of grid dots
+just outside the focused window lights up in your dot color, rounded at the corners, and eases
+across to the next window when focus moves. Turning it on switches Hyprland's own border off (and
+back on when you turn it off) through OmaFade; without OmaFade installed the plain border stays.
+It is drawn by the wallpaper, so it shows in the gaps between windows and through see-through
+windows, not over a fullscreen window or an opaque one. It asks Hyprland where the focused window
+is about 12 times a second, only while the switch is on.
 
 ## Dot pointer
 

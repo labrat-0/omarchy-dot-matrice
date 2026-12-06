@@ -170,6 +170,46 @@ Item {
     onTriggered: if (!hypr.connected) hypr.connected = true
   }
 
+  // The dot border: the grid lights up around the focused window. Its place
+  // comes from the same Hyprland socket, asked about 12 times a second and
+  // only while the switch is on. Fullscreen and empty desktops show none.
+  property bool dotBorder: false
+  property var focusRect: ({ x: 0, y: 0, w: 0, h: 0, monitor: -1 })
+  property bool focusValid: false
+  property string focusBuffer: ""
+
+  function noteFocus(text) {
+    var w = JSON.parse(text)
+    var ok = w && w.mapped !== false && w.hidden !== true && Number(w.fullscreen || 0) === 0
+      && Array.isArray(w.at) && Array.isArray(w.size) && Number(w.size[0]) > 0 && Number(w.size[1]) > 0
+    if (!ok) { focusValid = false; return }
+    var r = { x: Number(w.at[0]), y: Number(w.at[1]), w: Number(w.size[0]), h: Number(w.size[1]), monitor: Number(w.monitor) }
+    if (r.x !== focusRect.x || r.y !== focusRect.y || r.w !== focusRect.w || r.h !== focusRect.h || r.monitor !== focusRect.monitor) focusRect = r
+    focusValid = true
+  }
+
+  Socket {
+    id: hyprFocus
+    path: root.hyprSocket
+    onConnectedChanged: if (connected) { write("j/activewindow"); flush() }
+    parser: SplitParser {
+      splitMarker: ""
+      onRead: function(data) {
+        root.focusBuffer = (root.focusBuffer + data).slice(0, 16384)
+        try { root.noteFocus(root.focusBuffer) } catch (e) { return }   // wait for the rest
+        root.focusBuffer = ""
+        hyprFocus.connected = false
+      }
+    }
+  }
+
+  Timer {
+    interval: 80
+    repeat: true
+    running: root.themeActive && root.dotBorder
+    onTriggered: if (!hyprFocus.connected) hyprFocus.connected = true
+  }
+
   // `omarchy-shell io.github.labrat-0.dot-matrice status` for troubleshooting.
   // Look settings, adjustable live (the panel drives them over IPC).
   // Master brightness, 0.2..1, applied after the grid/effect contrast, like a
@@ -203,7 +243,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
-      workspaceColors: root.workspaceColors, cursor: root.dotCursor,
+      workspaceColors: root.workspaceColors, cursor: root.dotCursor, border: root.dotBorder,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -246,6 +286,7 @@ Item {
     }
     function settings(): string { return root.settingsJson() }
     function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.2, 1, root.brightness); return root.settingsJson() }
+    function setBorder(value: string): string { root.dotBorder = value === "on"; return root.settingsJson() }
     function setCursor(value: string): string { root.dotCursor = value === "on"; return root.settingsJson() }
     function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
     function setColor(name: string): string { root.setPreview(""); return root.setColor(name) }
@@ -279,6 +320,8 @@ Item {
       readonly property bool trailing: root.trail.length > 0 && now - root.trail[root.trail.length - 1].t < root.trailMs
       readonly property bool live: visible && (moving || trailing || field.mouseK > 0.002
                                                || Math.abs(field.heat - field.heatTarget) > 0.002)
+      // The border shows on the screen the focused window is on.
+      readonly property bool ringOn: root.dotBorder && root.focusValid && monitor !== null && monitor.id === root.focusRect.monitor
       readonly property point local: Qt.point(root.cursor.x - (modelData ? modelData.x : 0),
                                               root.cursor.y - (modelData ? modelData.y : 0))
 
@@ -289,6 +332,19 @@ Item {
         property real level: root.brightness
         property real dotScale: root.dotScale
         property real glowStrength: root.glowStrength
+        // The window rectangle eases to its new place and the border fades in
+        // and out, so moving focus slides the lit dots instead of jumping.
+        property real ringK: win.ringOn ? 1 : 0
+        property real rx: root.focusRect.x - (win.modelData ? win.modelData.x : 0)
+        property real ry: root.focusRect.y - (win.modelData ? win.modelData.y : 0)
+        property real rw: root.focusRect.w
+        property real rh: root.focusRect.h
+        property vector4d winRect: Qt.vector4d(rx, ry, rw, rh)
+        Behavior on ringK { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on rx { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+        Behavior on ry { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+        Behavior on rw { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+        Behavior on rh { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
         // Trail points in this screen's coordinates, and their ages (0..1).
         function tp(i) {
           var p = root.trail[i]

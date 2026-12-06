@@ -20,6 +20,7 @@ layout(std140, binding = 0) uniform buf {
   float mouseK;     // 0..1, how present the pointer is (eases in on move, out after)
   float heat;       // 0..1, bloom around a resting pointer (dots light up in full color)
   float glowStrength; // 0..1, how bright the trail glow is (0 = off)
+  float ringK;      // 0..1, how present the focused-window border is (0 = off)
   float level;      // 0.2..1, master brightness: scales grid and effects together
   float dotScale;   // dot size multiplier (1 = the original 0.75 px radius)
   vec4 trail01;     // pointer trail, newest first: x0 y0 x1 y1 (logical px)
@@ -35,6 +36,7 @@ layout(std140, binding = 0) uniform buf {
   vec2 size;        // item size, logical px
   vec2 mouse;       // pointer position in the item, logical px, top-left origin
   vec4 tint;        // the one dot color (monochrome)
+  vec4 winRect;     // focused window: x y w h in this screen's logical px (w = 0: none)
 };
 
 // The pointer's trail at s0, like smoke behind a meteor: x = how lit, y = how
@@ -76,6 +78,7 @@ void main() {
   float edge = min(1.0, r * r / (sg * sg) * 0.8);
   float best = 0.0;
   float bestLit = 0.0;   // how lit by the trail the brightest dot here is
+  float ringBest = 0.0;  // strongest window-border dot shape here (0 away from the border)
   float glowR = 110.0, pushR = 90.0, pushAmt = 14.0;
   // Near the pointer dots can be pushed up to ~3 cells, so search wider there.
   bool nearMouse = mouseK > 0.001 && length(s - mouse) < pushR + 3.0 * gap;
@@ -115,6 +118,15 @@ void main() {
         }
         a += (0.98 - a) * litScan;
       }
+      // The focused window's border: the one row of grid dots just outside the
+      // window lights up in the dot color, rounded at the corners.
+      float ring = 0.0;
+      if (ringK > 0.001 && winRect.z > 0.0) {
+        vec2 q = abs(s0 - (winRect.xy + winRect.zw * 0.5)) - winRect.zw * 0.5;
+        float out_ = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);   // > 0 outside
+        if (out_ > 0.0 && out_ <= gap) ring = ringK;
+        a += (0.98 - a) * ring;
+      }
       // Where the pointer rests a moment, the dots around it bloom into their color.
       if (heat > 0.001) {
         float dh = length(s0 - mouse);
@@ -123,15 +135,19 @@ void main() {
       }
 
       float px = length(s - pos) * dpr;
-      float sgl = sg * (1.0 + 0.3 * litScan);
-      float k = exp(-px * px / (2.0 * sgl * sgl)) * min(1.0, edge * (1.0 + litScan));
+      float sgl = sg * (1.0 + 0.3 * litScan + 0.35 * ring);
+      float k = exp(-px * px / (2.0 * sgl * sgl)) * min(1.0, edge * (1.0 + max(litScan, ring)));
       if (a * k > best) { best = a * k; bestLit = litScan; }
+      ringBest = max(ringBest, ring * k);
     }
   }
 
   // Contrast first (grid dim, effects up to full), then the master level, like
   // a backlight: dimming keeps the trail just as distinct from the grid.
   float alpha = clamp(best * intensity, 0.0, 1.0) * clamp(level, 0.0, 1.0) * qt_Opacity;
-  vec3 color = mix(tint.rgb, vec3(1.0), 0.55 * clamp(bestLit, 0.0, 1.0));
+  // The window border is a highlight: its dots stay bright whatever the master
+  // level is, and run a little whiter at the core, like the trail.
+  alpha = max(alpha, clamp(ringBest, 0.0, 1.0) * 0.95 * qt_Opacity);
+  vec3 color = mix(tint.rgb, vec3(1.0), 0.55 * clamp(max(bestLit, ringBest), 0.0, 1.0));
   fragColor = vec4(color * alpha, alpha);
 }
