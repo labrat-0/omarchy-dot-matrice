@@ -84,14 +84,14 @@ Everything below can be changed live, from [the panel](#the-panel) or the comman
 | Setting | Values | Default |
 |---|---|---|
 | Brightness | `0.2` to `1` | `1` |
-| Trail glow | `0` (off) to `1` | `0.5` |
+| Trail glow | `0` (off), then `0.5` to `1.5` (the panel shows this as 0% to 100%) | `1` |
 | Density | `fine` (5 px), `normal` (7 px), `wide` (10 px) | `normal` |
 | Color per workspace | `on`, `off` | `off` |
 
 ```bash
 omarchy-shell io.github.labrat-0.dot-matrice settings          # all of the above, as JSON
 omarchy-shell io.github.labrat-0.dot-matrice setBrightness 0.8
-omarchy-shell io.github.labrat-0.dot-matrice setGlowStrength 0.6
+omarchy-shell io.github.labrat-0.dot-matrice setGlowStrength 1.25
 omarchy-shell io.github.labrat-0.dot-matrice setDensity wide
 omarchy-shell io.github.labrat-0.dot-matrice setWorkspaceColors on
 omarchy-shell io.github.labrat-0.dot-matrice setColor teal      # switches the theme background

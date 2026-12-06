@@ -21,7 +21,7 @@ layout(std140, binding = 0) uniform buf {
   float pulse;      // 0..1, a resting pointer breathing the dots around it, like movement
   float pulseT;     // seconds since the pointer came to rest (drives each dot's own flicker)
   float heat;       // 0..1, bloom around a resting pointer (dots light up in full color)
-  float glowStrength; // 0..1, how bright the trail glow is (0 = off)
+  float glowStrength; // 0..1.5, how bright the trail glow is (0 = off)
   float ringK;      // 0..1, how present the focused-window border is (0 = off)
   float level;      // 0.2..1, master brightness: scales grid and effects together
   float dotScale;   // dot size multiplier (1 = the original 0.75 px radius)

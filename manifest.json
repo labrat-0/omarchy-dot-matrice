@@ -22,7 +22,7 @@
     "defaultSection": "centerEnd",
     "defaults": {
       "dotBrightness": 1,
-      "dotGlowStrength": 0.5,
+      "dotGlowStrength": 1,
       "dotDensity": "normal",
       "dotWorkspaceColors": false
     }

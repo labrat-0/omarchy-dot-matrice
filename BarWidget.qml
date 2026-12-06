@@ -53,7 +53,7 @@ BarWidget {
     if (restored || !svc) return
     restored = true
     svc.apply("brightness", num(setting("dotBrightness", 1), 1, 0.2, 1))
-    svc.apply("glowStrength", num(setting("dotGlowStrength", 0.5), 0.5, 0, 1))
+    svc.apply("glowStrength", num(setting("dotGlowStrength", 1), 1, 0, 1.5))
     svc.apply("density", String(setting("dotDensity", "normal")))
     svc.apply("workspaceColors", setting("dotWorkspaceColors", false) === true)
     svc.apply("cursor", setting("dotCursor", false) === true)
@@ -264,7 +264,8 @@ BarWidget {
     { k: "work",   name: "Workspace colors", mark: "lamp", values: [false, true] },
     { k: "cursor", name: "Dot pointer",      mark: "lamp", values: [false, true] },
     { k: "ptr",    name: "Pointer color",    mark: "" },
-    { k: "glow",   name: "Glow",             mark: "fill", empty: true, values: [0, 0.25, 0.5, 0.75, 1] },
+    // Glow strength runs 0.5 to 1.5 in the shader, shown as 0 to 100%; off is 0.
+    { k: "glow",   name: "Glow",             mark: "fill", empty: true, values: [0, 0.75, 1, 1.25, 1.5] },
     { k: "ping",   name: "Ping",             mark: "pick", values: [0, 5, 7, 10] },
     { k: "border", name: "Window border",    mark: "pick", values: ["normal", "dots", "none"], labels: ["Line", "Dots", "None"] },
     { k: "opac",   name: "Window opacity",   mark: "fill", empty: true, values: [100, 90, 80, 70, 60, 50] }
@@ -347,7 +348,7 @@ BarWidget {
     case "ptr": return v === "" ? "Match" : titleCase(v)
     case "space": return titleCase(v)
     case "bright": return Math.round(v * 100) + "%"
-    case "glow": return v < 0.01 ? "Off" : Math.round(v * 100) + "%"
+    case "glow": return v < 0.01 ? "Off" : Math.max(0, Math.round((v - 0.5) * 100)) + "%"
     case "opac": return v + "%"
     case "ping": return v > 0 ? "Every " + v + " s" : "Off"
     }
@@ -378,7 +379,7 @@ BarWidget {
   function dotLevel(k, i) {
     if (!ready(k)) return 1
     if (k === "bright") return dots.brightness
-    if (k === "glow") return dots.glowStrength * (0.3 + 0.7 * (i % 13) / 12)
+    if (k === "glow") return Math.min(1, dots.glowStrength / 1.5) * (0.3 + 0.7 * (i % 13) / 12)
     if (k === "opac") return ruleLevel >= 100 ? 1 : ((i * 7 + Math.floor(i / 13) * 3) % 10) < ruleLevel / 10 ? 0.9 : 0.12
     if (k === "border" && borderMode === "none") return 0.15
     return 1

@@ -294,7 +294,7 @@ Item {
   readonly property real contrast: 7.0
   // Dot size: scales with the spacing in the shader, so wide spacing has bigger dots.
   readonly property real dotScale: 1.4
-  property real glowStrength: 0.5   // halo brightness (0 = off)
+  property real glowStrength: 1.0   // trail and ping glow, 0 (off) to 1.5; the panel shows 0.5-1.5 as 0-100%
   // Grid density: fine (5 px), normal (7 px, the original), wide (10 px).
   property string density: "normal"
   readonly property var densities: ({ "fine": 5, "normal": 7, "wide": 10 })
@@ -367,7 +367,7 @@ Item {
     var flag = value === true || value === "on" ? 1 : (value === false || value === "off" ? 0 : -1)
     switch (key) {
     case "brightness": brightness = clampNumber(value, 0.2, 1, brightness); break
-    case "glowStrength": glowStrength = clampNumber(value, 0, 1, glowStrength); break
+    case "glowStrength": glowStrength = clampNumber(value, 0, 1.5, glowStrength); break
     case "density": if (densities[value]) density = value; break
     case "workspaceColors": if (flag >= 0) workspaceColors = flag === 1; break
     case "border": if (flag >= 0) dotBorder = flag === 1; break
