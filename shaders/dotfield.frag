@@ -128,7 +128,7 @@ void main() {
       if (pulse > 0.001 && glowStrength > 0.001) {
         float near = max(0.0, 1.0 - length(s0 - mouse) / (pushR * 0.55));
         float twinkle = smoothstep(0.62, 0.98, 0.5 + 0.5 * sin(6.2832 * (pulseT * 1.3 + hash(c + 7.0))));
-        float lit = min(1.0, glowStrength * 2.2 * pulse * near * twinkle * 1.6);
+        float lit = min(1.0, glowStrength * 2.2 * pulse * near * twinkle * 2.0);
         a += (0.98 - a) * lit;
         litScan = max(litScan, lit);
       }
