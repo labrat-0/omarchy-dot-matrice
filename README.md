@@ -151,8 +151,10 @@ seconds of pulse when the dot pointer is on), then holds a still frame. The curs
 ## Works with OmaFade
 
 The current dot color is written to `$XDG_RUNTIME_DIR/dot-matrice-color` (your private,
-per-session runtime folder; empty under other themes). It is the only file the plugin writes. [OmaFade](https://github.com/labrat-0/omarchy-omafade) reads it so its popup's dot
-backdrop matches your desktop. Other widgets are welcome to read it too.
+per-session runtime folder; empty under other themes). [OmaFade](https://github.com/labrat-0/omarchy-omafade)
+reads it so its popup's dot backdrop matches your desktop, and other widgets are welcome to read it
+too. Besides that file, the plugin writes only the dot pointer's cursor theme (see
+[Dot pointer](#dot-pointer)) and its own settings in its bar entry.
 
 ## Troubleshooting
 
