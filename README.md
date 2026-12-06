@@ -124,6 +124,10 @@ The panel has a DOT CURSOR switch. On, your pointer becomes a small white block 
 crosshair. While the pointer is still, a ring of dots pulses around it so it is easy to find, and
 it returns to the plain dots as soon as you move. Off, your normal pointer comes back at once.
 
+The swatch next to the switch sets the pointer's color. A ring of dots means "match my dots", so it
+follows whichever dot color you pick; click it to step through the colors for the pointer alone
+(right-click steps back). From the command line: `setCursorColor teal` or `setCursorColor match`.
+
 It works through `bin/dot-cursor.py`, which runs only while the switch is on. The first time, it
 writes five small cursor themes into your icon folder (`~/.local/share/icons/DotMatrice-Cursor-*`).
 It checks the pointer position through Hyprland's own socket and changes the cursor only when

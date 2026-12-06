@@ -123,16 +123,27 @@ Item {
   // The dot pointer: bin/dot-cursor.py runs while this is on, and the default
   // pointer is restored when it stops (the helper also restores on SIGTERM).
   property bool dotCursor: false
+  // "" follows the dot color; otherwise a palette color name for the pointer.
+  property string cursorColor: ""
+  readonly property string cursorHex: {
+    var c = palette[cursorColor] ? palette[cursorColor] : dotColor
+    return String(c).replace("#", "")
+  }
   readonly property string cursorHelper: {
     var u = Qt.resolvedUrl("bin/dot-cursor.py").toString()
     return u.indexOf("file://") === 0 ? decodeURIComponent(u.substring(7)) : ""
   }
   Process {
     id: cursorProc
-    command: ["python3", "-I", root.cursorHelper, "run"]
-    running: root.dotCursor && root.cursorHelper !== ""
+    command: ["python3", "-I", root.cursorHelper, "run", root.cursorHex]
     onRunningChanged: if (!running) restoreCursor.running = true
   }
+  // Start and stop with the switch; a new color restarts it, after the old one
+  // has put the default pointer back, so it redraws in the new color.
+  function syncCursor() { cursorProc.running = dotCursor && cursorHelper !== "" }
+  onDotCursorChanged: syncCursor()
+  onCursorHexChanged: if (dotCursor) { cursorProc.running = false; cursorRestart.restart() }
+  Timer { id: cursorRestart; interval: 500; repeat: false; onTriggered: root.syncCursor() }
   Process {
     id: restoreCursor
     command: ["hyprctl", "setcursor", "default", "24"]
@@ -244,7 +255,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
-      workspaceColors: root.workspaceColors, cursor: root.dotCursor, border: root.dotBorder,
+      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, border: root.dotBorder,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -288,6 +299,10 @@ Item {
     function settings(): string { return root.settingsJson() }
     function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.2, 1, root.brightness); return root.settingsJson() }
     function setBorder(value: string): string { root.dotBorder = value === "on"; return root.settingsJson() }
+    function setCursorColor(value: string): string {
+      if (value === "match" || palette[value]) root.cursorColor = value === "match" ? "" : value
+      return root.settingsJson()
+    }
     function setCursor(value: string): string { root.dotCursor = value === "on"; return root.settingsJson() }
     function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
     function setColor(name: string): string { root.setPreview(""); return root.setColor(name) }

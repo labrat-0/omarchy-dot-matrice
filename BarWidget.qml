@@ -44,6 +44,7 @@ BarWidget {
       glowStrength: num(d.glowStrength, 0.35, 0, 1),
       density: ["fine", "normal", "wide"].indexOf(d.density) >= 0 ? d.density : "normal",
       workspaceColors: d.workspaceColors === true, cursor: d.cursor === true, border: d.border === true,
+      cursorColor: typeof d.cursorColor === "string" && /^[a-z-]{1,24}$/.test(d.cursorColor) && palette[d.cursorColor] ? d.cursorColor : "",
       themeActive: d.themeActive === true,
       colorName: palette[d.color] ? d.color : "white", palette: palette
     }
@@ -152,6 +153,20 @@ BarWidget {
     }
     return out
   }
+  // The pointer's color: "" follows the dot color, otherwise a palette color.
+  // Clicking the swatch steps forward through "match" and then every color.
+  function setCursorColor(name) {
+    if (!dots) return
+    var copy = Object.assign({}, dots); copy.cursorColor = name; dots = copy
+    send(dotsId, "setCursorColor", name === "" ? "match" : name)
+    persist()
+  }
+  function stepCursorColor(delta) {
+    if (!dots) return
+    var names = [""].concat(Object.keys(dots.palette))
+    var at = Math.max(0, names.indexOf(dots.cursorColor))
+    setCursorColor(names[(at + delta + names.length) % names.length])
+  }
   property real borderHoldUntil: 0
   function toggleBorderless() {
     if (!fade || Date.now() < borderHoldUntil) return   // one toggle at a time
@@ -180,6 +195,8 @@ BarWidget {
     if (setting("dotWorkspaceColors", false) === true) setDotsOption("workspaceColors", "setWorkspaceColors", true)
     if (setting("dotCursor", false) === true) setDotsOption("cursor", "setCursor", true)
     if (setting("dotBorder", false) === true) setDotsOption("border", "setBorder", true)
+    var savedCursorColor = String(setting("dotCursorColor", ""))
+    if (savedCursorColor !== "" && dots.palette[savedCursorColor]) setCursorColor(savedCursorColor)
   }
   // The shell replaces this widget's whole entry on every write, so always
   // write the complete set from the current state, never one key alone.
@@ -192,7 +209,8 @@ BarWidget {
       dotDensity: dots.density,
       dotWorkspaceColors: dots.workspaceColors === true,
       dotCursor: dots.cursor === true,
-      dotBorder: dots.border === true
+      dotBorder: dots.border === true,
+      dotCursorColor: dots.cursorColor
     })
   }
   function save(key, value) { persist() }
@@ -491,7 +509,7 @@ BarWidget {
           // that bin/dot-cursor.py makes for a 32 px pointer.
           Rectangle {
             id: cursorChip
-            width: parent.width - Style.space(40) - Style.space(4)
+            width: parent.width - Style.space(40) - Style.space(34) - Style.space(8)
             implicitHeight: Style.space(34)
             radius: Style.space(3)
             readonly property bool lit: root.dots && root.dots.cursor === true
@@ -533,6 +551,42 @@ BarWidget {
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: if (root.dots) root.setDotsOption("cursor", "setCursor", !cursorChip.lit)
+            }
+          }
+
+          // The pointer's color. A ring of dots means "match my dots"; a filled
+          // 3x3 cluster is a color picked for the pointer. Click: next color,
+          // right-click: previous.
+          Rectangle {
+            id: curColorChip
+            width: Style.space(34)
+            implicitHeight: Style.space(34)
+            radius: Style.space(3)
+            readonly property bool matching: !root.dots || root.dots.cursorColor === ""
+            readonly property color tone: matching ? root.accent : root.dots.palette[root.dots.cursorColor]
+            color: curColorMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent"
+            border.width: 1
+            border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
+            Grid {
+              anchors.centerIn: parent
+              columns: 3
+              spacing: Style.space(3)
+              Repeater {
+                model: 9
+                Rectangle {
+                  width: Style.space(5); height: width; radius: width / 2
+                  color: curColorChip.tone
+                  opacity: curColorChip.matching && index === 4 ? 0 : (curColorChip.matching ? 0.75 : 1)
+                }
+              }
+            }
+            MouseArea {
+              id: curColorMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              acceptedButtons: Qt.LeftButton | Qt.RightButton
+              onClicked: function(mouse) { root.stepCursorColor(mouse.button === Qt.RightButton ? -1 : 1) }
             }
           }
         }
