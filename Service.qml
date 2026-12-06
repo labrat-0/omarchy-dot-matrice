@@ -338,9 +338,9 @@ Item {
       // a few seconds, the way they part when you move: out and back, eased in and
       // out, so you can tell where it is. Then the grid settles and stays still.
       readonly property real restFor: now - root.lastMove
-      readonly property bool pulsing: root.dotCursor && visible && restFor > 700 && restFor < 8700
+      readonly property bool pulsing: root.dotCursor && visible && restFor > 700 && restFor < 4700
       readonly property real pulseNow: !pulsing ? 0
-        : 0.7 * Math.min(1, (restFor - 700) / 300) * Math.min(1, (8700 - restFor) / 700)
+        : 0.7 * Math.min(1, (restFor - 700) / 300) * Math.min(1, (4700 - restFor) / 500)
             * (0.5 - 0.5 * Math.cos(2 * Math.PI * (restFor - 700) / 1800))
       readonly property bool live: visible && (moving || trailing || pulsing || field.mouseK > 0.002
                                                || Math.abs(field.heat - field.heatTarget) > 0.002)
@@ -394,6 +394,7 @@ Item {
         property point mouse: win.local
         property real mouseK: win.now - root.lastMove < 700 ? 1 : 0
         property real pulse: win.pulseNow
+        property real pulseT: win.restFor / 1000
         // Bloom: once the mouse rests ~0.7 s, the dots around it light up in color.
         readonly property real heatTarget: win.now - root.lastMove > 700 ? 1 : 0
         property real heat: heatTarget

@@ -121,8 +121,8 @@ plain border stays.
 ## Dot pointer
 
 The CURSOR switch in the panel turns your pointer into a small block of dots with a crosshair.
-When you stop moving it, the dots of the wallpaper around it breathe out and back for a few
-seconds, the way they part when you move, so you can tell where it is; then the grid settles and
+When you stop moving it, the dots of the wallpaper around it breathe out and back for about four
+seconds, the way they part when you move, and a random few of them glow at a time, so you can tell where it is; then the grid settles and
 stays still. The pulse is drawn by the wallpaper, so you see it where the wallpaper shows (the
 gaps, and through see-through windows). Off, your normal pointer comes back at once.
 
@@ -137,7 +137,7 @@ the default pointer back.
 
 ## Performance
 
-It redraws at 30 fps only while the mouse is moving and for a moment after (and for about eight
+It redraws at 30 fps only while the mouse is moving and for a moment after (and for about four
 seconds of pulse when the dot pointer is on), then holds a still frame. The cursor position comes from Hyprland's own socket, so no process is spawned per frame.
 
 ## Works with OmaFade

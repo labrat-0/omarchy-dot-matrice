@@ -19,6 +19,7 @@ layout(std140, binding = 0) uniform buf {
   float dpr;        // device pixels per logical px
   float mouseK;     // 0..1, how present the pointer is (eases in on move, out after)
   float pulse;      // 0..1, a resting pointer breathing the dots around it, like movement
+  float pulseT;     // seconds since the pointer came to rest (drives each dot's own flicker)
   float heat;       // 0..1, bloom around a resting pointer (dots light up in full color)
   float glowStrength; // 0..1, how bright the trail glow is (0 = off)
   float ringK;      // 0..1, how present the focused-window border is (0 = off)
@@ -119,6 +120,15 @@ void main() {
           litScan = min(1.0, glowStrength * 2.2 * tr.x * scan * mix(1.0, smoke, tr.y));
         }
         a += (0.98 - a) * litScan;
+      }
+      // A resting pointer: dots near it light up at random, each on its own
+      // phase, so a few glow at a time instead of all together.
+      if (pulse > 0.001 && glowStrength > 0.001) {
+        float near = max(0.0, 1.0 - length(s0 - mouse) / (pushR * 1.3));
+        float twinkle = smoothstep(0.62, 0.98, 0.5 + 0.5 * sin(6.2832 * (pulseT * 1.3 + hash(c + 7.0))));
+        float lit = min(1.0, glowStrength * 2.2 * pulse * near * twinkle * 1.6);
+        a += (0.98 - a) * lit;
+        litScan = max(litScan, lit);
       }
       // The focused window's border: the one row of grid dots just outside the
       // window lights up in the dot color, rounded at the corners.
