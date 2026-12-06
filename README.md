@@ -124,12 +124,10 @@ plain border stays.
 
 ## Dot pointer
 
-The Dot pointer tile turns your pointer into a small black hole: a dark void with a fine ring of
-dots parted around it, the way the wallpaper's dots part around the pointer, and a tiny crosshair in
-the middle to aim with. The void shows on white pages and the lit dots on dark ones. It is one still
-picture, so it never flickers and Hyprland can hide it while you type. When you stop moving, the
-dots of the wallpaper around it breathe and glow where the wallpaper shows. Off, your normal pointer
-comes back.
+The Dot pointer tile turns your pointer into a small block of dots with a crosshair. Every dot has
+a thin dark rim, so it shows on white pages as well as dark ones. It is one still picture, so it
+never flickers and Hyprland can hide it while you type. When you stop moving, the dots of the
+wallpaper around it breathe and glow where the wallpaper shows. Off, your normal pointer comes back.
 
 The Ping tile sets how often the wallpaper's dots breathe around a resting pointer:
 every 5, 7 or 10 seconds for as long as you leave it, or off.
