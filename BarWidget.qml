@@ -462,7 +462,8 @@ BarWidget {
       intensity: 0.75
       waves: 0.7
       sway: 0.2
-      NumberAnimation on time { from: 0; to: 3600; duration: 3600000; loops: Animation.Infinite; running: root.popupOpen }
+      // The waves are slow, so 30 frames a second is plenty.
+      Timer { interval: 33; repeat: true; running: root.popupOpen; onTriggered: parent.time = (parent.time + 0.033) % 3600 }
     }
 
     Column {
