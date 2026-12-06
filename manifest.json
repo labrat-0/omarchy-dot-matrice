@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.labrat-0.dot-matrice",
   "name": "OmaDots",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "mick 'labrat' donahue",
   "license": "MIT",
-  "description": "Live dot-grid wallpaper for the Dot Matrice theme with its own panel of dot tiles: click to cycle colors, spacing, brightness, the dot pointer and its ping, borders, and (with OmaFade) window opacity. Idle when the mouse is still.",
+  "description": "Live dot-grid wallpaper for the Dot Matrice theme with a dot pointer and one panel of dot tiles: tap to cycle colors, spacing, grid patterns, the pointer and its ping, window borders, and (with OmaFade) window opacity. Idle when the mouse is still.",
   "kinds": [
     "service",
     "bar-widget"
@@ -16,7 +16,7 @@
   },
   "barWidget": {
     "displayName": "OmaDots",
-    "description": "Dots and window transparency in one panel.",
+    "description": "The dot wallpaper, pointer and window borders in one panel.",
     "category": "Appearance",
     "allowMultiple": false,
     "defaultSection": "centerEnd",
