@@ -109,18 +109,18 @@ the palette, and so on; each monitor shows its own workspace's color.
 
 ## Window borders
 
-One control picks the border: NORMAL (Hyprland's own), DOTS, or NONE.
+The Window border tile picks the border: LINE (Hyprland's own), DOTS, or NONE.
 
 DOTS replaces the window border with one made of dots: the single row of grid dots just outside
-the focused window lights up in your dot color, a little brighter than the grid, rounded at the
-corners, and it eases across to the next window when focus moves. It is drawn by the wallpaper, so
-it shows in the gaps between windows and through see-through windows, not over a fullscreen window
-or an opaque one. It asks Hyprland where the focused window is about 12 times a second, only while
-DOTS is selected.
+the focused window lights up in the dot color and follows the window as it moves and resizes. It
+stays clear of the bar, so no dots sit behind its text. Fullscreen windows and empty desktops show
+none. The window's place comes from Hyprland's socket about 12 times a second, only while DOTS is
+on.
 
-Hyprland's own border is switched through [OmaFade](https://github.com/labrat-0/omarchy-omafade)
-(off for DOTS and NONE, on for NORMAL). Without OmaFade installed, only the dots change and the
-plain border stays.
+Hyprland's own border is set by the wallpaper: its width goes to 0 for DOTS and NONE, and back to
+the width your theme sets for LINE (a config reload brings it back if that width was never seen).
+It is always set, never toggled, and it comes back on its own if you switch to another theme. From
+the command line: `setBorder line`, `setBorder dots` or `setBorder none`.
 
 ## Dot pointer
 

@@ -81,7 +81,7 @@ Item {
     target: themeFile
     function onTextChanged() { root.refreshBackground() }
   }
-  Component.onCompleted: refreshBackground()
+  Component.onCompleted: { refreshBackground(); borderQuery.ask() }
 
   // Share the dot color so other widgets can match it (OmaFade's popup does).
   // Empty while another theme is active, so they fall back to their own tint.
@@ -183,6 +183,7 @@ Item {
   Deadline { proc: restoreCursor }
   Deadline { proc: readBackground }
   Deadline { proc: findBackground }
+  Deadline { proc: borderProc }
 
   // A question to Hyprland's request socket (`j/cursorpos`, `j/clients`, ...):
   // ask() connects and sends it, the JSON answer arrives in answered(), and the
@@ -239,7 +240,83 @@ Item {
   // The dot border: the grid lights up around the focused window. Its place
   // comes from the same Hyprland socket, asked about 12 times a second and
   // only while the switch is on. Fullscreen and empty desktops show none.
-  property bool dotBorder: false
+  // Window borders: "line" is Hyprland's own, "dots" lights the grid around the
+  // focused window instead, "none" has neither.
+  property string borderMode: "line"
+  readonly property bool dotBorder: borderMode === "dots"
+
+  // Hyprland's own border is hidden by setting its width to 0, and shown by
+  // putting back the width the theme sets, remembered whenever it is seen (only
+  // if it was never seen does it reload the config instead). It is always set,
+  // never toggled, so it cannot drift out of step. After a config reload (which
+  // brings the theme width back) it is set again. With the theme off, the line
+  // comes back. At start it waits a moment, so the saved mode arrives first.
+  readonly property bool nativeHidden: themeActive && borderMode !== "line"
+  property int themeBorder: -1
+  property bool borderReady: false
+  property bool borderAgain: false
+  onNativeHiddenChanged: syncBorder()
+  Timer { interval: 3000; running: true; onTriggered: { root.borderReady = true; root.syncBorder() } }
+  HyprQuery {
+    id: borderQuery
+    request: "j/getoption general:border_size"
+    onAnswered: function(o) {
+      var n = o ? Math.round(Number(o.int)) : 0
+      if (n > 0 && n <= 50 && !root.borderHidden) root.themeBorder = n
+      root.syncBorder()
+    }
+  }
+  property bool borderHidden: false   // what was last applied
+  function syncBorder() {
+    if (!borderReady) return
+    if (borderProc.running) { borderAgain = true; return }
+    var hide = nativeHidden
+    if (hide === borderHidden && borderProc.applied) return
+    borderHidden = hide
+    borderProc.applied = true
+    if (hide) borderProc.command = ["/usr/bin/hyprctl", "eval", "hl.config({ general = { border_size = 0 } })"]
+    else if (themeBorder > 0) borderProc.command = ["/usr/bin/hyprctl", "eval", "hl.config({ general = { border_size = " + themeBorder + " } })"]
+    else borderProc.command = ["/usr/bin/hyprctl", "reload"]
+    borderProc.running = true
+  }
+  Process {
+    id: borderProc
+    property bool applied: false
+    clearEnvironment: true
+    environment: root.helperEnv
+    onExited: if (root.borderAgain) { root.borderAgain = false; root.syncBorder() }
+  }
+  // What each screen's bars reserve ([left, top, right, bottom], logical px),
+  // asked of Hyprland when the dot border turns on, a moment after start, and
+  // when screens or the config change.
+  property var reservedBy: ({})
+  HyprQuery {
+    id: monitorsQuery
+    request: "j/monitors"
+    limit: 65536
+    onAnswered: function(list) {
+      if (!Array.isArray(list)) return
+      var map = {}
+      for (var i = 0; i < list.length; i++) {
+        var r = list[i] && list[i].reserved
+        if (typeof list[i].name === "string" && Array.isArray(r) && r.length === 4)
+          map[list[i].name] = r.map(function(v) { return Math.max(0, Math.min(2000, Number(v) || 0)) })
+      }
+      root.reservedBy = map
+    }
+  }
+  onDotBorderChanged: if (dotBorder) monitorsQuery.ask()
+  Timer { interval: 4000; running: true; onTriggered: monitorsQuery.ask() }
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (event.name.indexOf("monitor") === 0) monitorsQuery.ask()
+      if (event.name !== "configreloaded") return
+      monitorsQuery.ask()
+      root.borderHidden = false; borderProc.applied = false   // the config put the theme width back
+      borderQuery.ask()
+    }
+  }
   property var focusRect: ({ x: 0, y: 0, w: 0, h: 0, monitor: -1 })
   property bool focusValid: false
 
@@ -319,7 +396,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
-      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", border: root.dotBorder,
+      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", border: root.dotBorder, borderMode: root.borderMode,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -370,7 +447,10 @@ Item {
     case "glowStrength": glowStrength = clampNumber(value, 0, 1.5, glowStrength); break
     case "density": if (densities[value]) density = value; break
     case "workspaceColors": if (flag >= 0) workspaceColors = flag === 1; break
-    case "border": if (flag >= 0) dotBorder = flag === 1; break
+    case "border":   // "line", "dots" or "none"; on/off and true/false mean dots/line
+      var mode = flag === 1 ? "dots" : (flag === 0 ? "line" : String(value))
+      if (["line", "dots", "none"].indexOf(mode) >= 0) borderMode = mode
+      break
     case "cursor": if (flag >= 0) dotCursor = flag === 1; break
     case "shape": if (value === "block" || value === "round") squareDots = value === "block"; break
     case "ping":
@@ -459,6 +539,9 @@ Item {
         property real rw: root.focusRect.w
         property real rh: root.focusRect.h
         property vector4d winRect: Qt.vector4d(rx, ry, rw, rh)
+        // The screen minus what bars reserve, so the dot border stays clear of them.
+        readonly property var reserved: root.reservedBy[win.modelData ? win.modelData.name : ""] || [0, 0, 0, 0]
+        property vector4d usable: Qt.vector4d(reserved[0], reserved[1], width - reserved[0] - reserved[2], height - reserved[1] - reserved[3])
         Behavior on ringK { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         Behavior on rx { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
         Behavior on ry { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }

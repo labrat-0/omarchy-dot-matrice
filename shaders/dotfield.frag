@@ -40,6 +40,7 @@ layout(std140, binding = 0) uniform buf {
   vec2 mouse;       // pointer position in the item, logical px, top-left origin
   vec4 tint;        // the one dot color (monochrome)
   vec4 winRect;     // focused window: x y w h in this screen's logical px (w = 0: none)
+  vec4 usable;      // the screen minus what bars reserve: x y w h, logical px (the border stays inside)
 };
 
 // The pointer's trail at s0, like smoke behind a meteor: x = how lit, y = how
@@ -139,7 +140,9 @@ void main() {
       if (ringK > 0.001 && winRect.z > 0.0) {
         vec2 q = abs(s0 - (winRect.xy + winRect.zw * 0.5)) - winRect.zw * 0.5;
         float out_ = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);   // > 0 outside
-        if (out_ > 0.0 && out_ <= gap) ring = ringK;
+        // Only inside the usable area, so the border never sits behind a bar's text.
+        bool inside = s0.x >= usable.x && s0.y >= usable.y && s0.x <= usable.x + usable.z && s0.y <= usable.y + usable.w;
+        if (out_ > 0.0 && out_ <= gap && inside) ring = ringK;
         a += (0.98 - a) * ring;
       }
       // Where the pointer rests a moment, the dots around it bloom into their color.

@@ -10,8 +10,8 @@ import qs.Ui
 // live in this plugin's own wallpaper service, which the panel reaches directly
 // through the shell (serviceFor its own id): it reads the service's properties
 // and changes them through its apply(), so a tap takes effect at once. Window
-// opacity and the native border belong to OmaFade, a separate plugin, reached
-// over its IPC target (io.github.labrat-0.omafade). The panel's only state is
+// opacity belongs to OmaFade, a separate plugin, reached over its IPC target
+// (io.github.labrat-0.omafade). The panel's only state is
 // the settings, saved in its own bar entry and given back to the service when
 // the panel first finds it. A tile whose plugin is missing is dimmed and says so.
 BarWidget {
@@ -36,7 +36,7 @@ BarWidget {
   // The dot settings as the panel reads them, straight from the service.
   readonly property var dots: svc ? {
     brightness: svc.brightness, glowStrength: svc.glowStrength, density: svc.density,
-    workspaceColors: svc.workspaceColors, cursor: svc.dotCursor, border: svc.dotBorder,
+    workspaceColors: svc.workspaceColors, cursor: svc.dotCursor, border: svc.borderMode,
     ping: svc.pingEvery, cursorColor: svc.cursorColor, square: svc.squareDots,
     themeActive: svc.themeActive, colorName: svc.colorName, palette: svc.palette
   } : null
@@ -57,7 +57,9 @@ BarWidget {
     svc.apply("density", String(setting("dotDensity", "normal")))
     svc.apply("workspaceColors", setting("dotWorkspaceColors", false) === true)
     svc.apply("cursor", setting("dotCursor", false) === true)
-    svc.apply("border", setting("dotBorder", false) === true)
+    // Older saves kept only whether the dot border was on.
+    var border = String(setting("dotBorderMode", setting("dotBorder", false) === true ? "dots" : "line"))
+    svc.apply("border", border)
     var ping = setting("dotPing", 7)
     svc.apply("ping", ping === true ? 7 : (ping === false ? 0 : String(ping)))
     svc.apply("shape", setting("dotRound", true) !== false ? "round" : "block")
@@ -78,7 +80,7 @@ BarWidget {
       dotDensity: dots.density,
       dotWorkspaceColors: dots.workspaceColors === true,
       dotCursor: dots.cursor === true,
-      dotBorder: dots.border === true,
+      dotBorderMode: dots.border,
       dotCursorColor: dots.cursorColor,
       dotPing: dots.ping,
       dotRound: roundDots
@@ -95,24 +97,23 @@ BarWidget {
   // Another plugin, so it is reached the way scripts do: its status is read
   // every second while the panel is open, and changes are sent one at a time,
   // only the latest per command, each with a deadline.
-  property var fade: null      // { level, globalBorderless, defaultLevel }
+  property var fade: null      // { level, defaultLevel }
   readonly property bool fadeReady: fade !== null
   property var outbox: []
+  property bool handedOver: false
   property real fadeHoldUntil: 0     // right after a change, a reply already on its way is stale
-  property real borderHoldUntil: 0   // the native border is a toggle: one change at a time
 
   function applyFade(text) {
     var raw = String(text || ""), f = null
     if (raw.length <= 16384) { try { f = JSON.parse(raw) } catch (e) { f = null } }
     if (!f || typeof f !== "object") { fade = null; return }
-    var next = {
-      level: Math.round(num(f.level, 100, 1, 100)),
-      globalBorderless: f.globalBorderless === true,
-      defaultLevel: Math.round(num(f.defaultLevel, 0, 0, 100))
-    }
+    var next = { level: Math.round(num(f.level, 100, 1, 100)), defaultLevel: Math.round(num(f.defaultLevel, 0, 0, 100)) }
     if (fade && (outbox.length > 0 || sender.running || Date.now() < fadeHoldUntil)) { next.level = fade.level; next.defaultLevel = fade.defaultLevel }
-    if (fade && Date.now() < borderHoldUntil) next.globalBorderless = fade.globalBorderless
     fade = next
+    // Window borders are the wallpaper's now. Earlier versions hid Hyprland's
+    // border through OmaFade's toggle; if that is still on, turn it off once, or
+    // the two would fight over it.
+    if (f.globalBorderless === true && !handedOver) { handedOver = true; send("borderlessall") }
   }
   function send(method, arg) {
     var next = outbox.filter(function(m) { return m.method !== method })
@@ -166,26 +167,10 @@ BarWidget {
     else { send("clear"); c.defaultLevel = 0; c.level = 100 }
     fade = c
   }
-  // Window borders: "normal" is Hyprland's own, "dots" is the dot border (which
-  // replaces the native one), "none" has no border. The native border is
-  // OmaFade's; without it only the dots can change.
-  readonly property string borderMode: dots && dots.border ? "dots" : (fade && fade.globalBorderless ? "none" : "normal")
-  property bool nativeHidden: false
-  function setBorderMode(mode) {
-    setDot("border", mode === "dots")
-    nativeHidden = mode !== "normal"
-    applyNative()
-  }
-  function applyNative() {
-    if (!fade) return
-    var wait = borderHoldUntil - Date.now()
-    if (wait > 0) { nativeWait.interval = wait + 50; nativeWait.restart(); return }
-    if (fade.globalBorderless === nativeHidden) return
-    borderHoldUntil = Date.now() + 2500
-    send("borderlessall")
-    var c = Object.assign({}, fade); c.globalBorderless = nativeHidden; fade = c
-  }
-  Timer { id: nativeWait; repeat: false; onTriggered: root.applyNative() }
+  // Window borders: "normal" is Hyprland's own line, "dots" the dot border that
+  // replaces it, "none" neither. The wallpaper service sets Hyprland's border.
+  readonly property string borderMode: dots ? ({ line: "normal", dots: "dots", none: "none" })[dots.border] || "normal" : "normal"
+  function setBorderMode(mode) { setDot("border", mode === "normal" ? "line" : mode) }
 
   // ------------------------------------------------------------- bar button
   readonly property color ink: bar ? bar.foreground : Commons.Color.foreground
