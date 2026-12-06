@@ -61,25 +61,27 @@ Click the palette icon in the bar (the dots in your current color).
 
 <p align="center"><img src="panel-demo.webp" alt="The Dot Matrice panel switching colors: the dot clusters, the panel accent and the whole wallpaper change together" width="420"></p>
 
-The panel is one small instrument board: ten keys in three channels on the left, and a tall
-dot-matrix screen on the right that reads out whatever key you point at, with a vertical meter of
-dots rising to its value.
+The whole panel is drawn as one fine grid of dots: the letters, the meters, the frames and the small
+picture at the top. The picture is the wallpaper in miniature, showing your colors, spacing,
+brightness, a window with its border and opacity, and the pointer with its glow and twinkle. Under
+it, each control is a row with its own label, meter and value:
 
-- **CH-A dots:** COLOR (hover a chip on the screen to preview it on the wallpaper, click to
-  keep it), WORK (color per workspace), SPACE (fine, normal, wide), BRIGHT.
-- **CH-B pointer:** GLOW, CURSOR (the dot pointer), PTR CLR (its color, or match the dots) and
-  PING (twinkle again every seven seconds).
-- **CH-C windows:** BORDER (normal, dots, none) and OPACITY. Opacity is one rule: the level you
-  set applies to every open window and to every window you open later, and 100% is solid. OPACITY
-  needs OmaFade and greys out without it. Video apps and sites always stay solid.
+- **DOTS:** COLOR (a row of dots, one per color; the lit one is yours), SPACING (fine, normal,
+  wide), BRIGHT, and WORK (a different color per workspace).
+- **POINTER:** CURSOR (the dot pointer), PTR (its color, or MAT to match the dots), GLOW and PING
+  (twinkle again every seven seconds).
+- **WINDOWS:** BORDER (normal, dots, none) and OPACITY. Opacity is one rule: the level you set
+  applies to every open window and to every window you open later, and 100% is solid. It needs
+  OmaFade and shows N/A without it. Video apps and sites always stay solid.
 
-Passing over a key only lights it. Click a key, or scroll over it, to pick it: the screen then
-shows it and stays put while you move around. Scroll to change it: up for more or the next
-choice, down for less or the previous one. On the color keys the meter's dots are the colors, and
-on the dials a click or drag on the meter sets the value. A mouse wheel and a two-finger trackpad swipe both
-work; left and right do nothing. Keys with a lamp (WORK, CURSOR, PING, NEW WIN) also switch with
-a click, and ALL SOLID is a click. The two small keys at the top right switch the dot shape, round or
-square, on the board and on the wallpaper itself (`setShape round` or `setShape block`). The panel saves its settings in its own bar entry in
+Hover a row to light it, then scroll over it to change it: up for more or the next choice, down for
+less or the previous one. A mouse wheel and a two-finger trackpad swipe both work; left and right
+do nothing. One notch is one step, and a scroll stays on the row it began on until you pause, so
+drifting across rows does nothing. Dials stop at their ends and colors wrap around. A click flips
+the switches (WORK, CURSOR, PING), and a click or drag on a meter or a color dot sets it directly.
+Hovering a color dot previews it on the wallpaper. The two small icons at the top right switch the
+dot shape, round or square, on the panel and on the wallpaper itself (`setShape round` or
+`setShape block`). The panel saves its settings in its own bar entry in
 `~/.config/omarchy/shell.json` and puts them back when the shell starts. It talks to the wallpaper
 and to OmaFade through their command targets, with a deadline on every command, and uses no
 network.

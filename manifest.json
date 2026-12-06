@@ -5,7 +5,7 @@
   "version": "1.2.0",
   "author": "mick 'labrat' donahue",
   "license": "MIT",
-  "description": "Live dot-grid wallpaper for the Dot Matrice theme with its own instrument-board panel: scroll to change colors, spacing, brightness, the dot pointer and its ping, borders, and (with OmaFade) window opacity. Idle when the mouse is still.",
+  "description": "Live dot-grid wallpaper for the Dot Matrice theme with its own dot-matrix panel: scroll to change colors, spacing, brightness, the dot pointer and its ping, borders, and (with OmaFade) window opacity. Idle when the mouse is still.",
   "kinds": [
     "service",
     "bar-widget"
