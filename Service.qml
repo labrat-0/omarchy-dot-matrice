@@ -127,6 +127,8 @@ Item {
   property string cursorColor: ""
   // A resting pointer pings again every 7 s (so you can find it without moving it); off pings once.
   property bool cursorPing: true
+  // Dot shape: round (soft) or square (block).
+  property bool squareDots: false
   readonly property string cursorHex: {
     var c = palette[cursorColor] ? palette[cursorColor] : dotColor
     return String(c).replace("#", "")
@@ -257,7 +259,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
-      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.cursorPing, border: root.dotBorder,
+      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.cursorPing, shape: root.squareDots ? "block" : "round", border: root.dotBorder,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -303,6 +305,7 @@ Item {
     function settings(): string { return root.settingsJson() }
     function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.2, 1, root.brightness); return root.settingsJson() }
     function setBorder(value: string): string { root.dotBorder = value === "on"; return root.settingsJson() }
+    function setShape(value: string): string { root.squareDots = value === "block"; return root.settingsJson() }
     function setPing(value: string): string { root.cursorPing = value === "on"; return root.settingsJson() }
     function setCursorColor(value: string): string {
       if (value === "match" || palette[value]) root.cursorColor = value === "match" ? "" : value
@@ -362,6 +365,7 @@ Item {
         property real level: root.brightness
         property real dotScale: root.dotScale
         property real glowStrength: root.glowStrength
+        property real squareDots: root.squareDots ? 1 : 0
         // The window rectangle eases to its new place and the border fades in
         // and out, so moving focus slides the lit dots instead of jumping.
         property real ringK: win.ringOn ? 1 : 0

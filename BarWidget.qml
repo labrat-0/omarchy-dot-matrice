@@ -201,7 +201,7 @@ BarWidget {
     if (setting("dotCursor", false) === true) setDotsOption("cursor", "setCursor", true)
     if (setting("dotBorder", false) === true) setDotsOption("border", "setBorder", true)
     if (setting("dotPing", true) === false) setDotsOption("ping", "setPing", false)
-    roundDots = setting("dotRound", false) === true
+    setShape(setting("dotRound", true) !== false)
     var savedCursorColor = String(setting("dotCursorColor", ""))
     if (savedCursorColor !== "" && dots.palette[savedCursorColor]) setCursorColor(savedCursorColor)
   }
@@ -346,7 +346,13 @@ BarWidget {
   // it and scroll (wheel, or two fingers up and down) to change it; up is more
   // or next, down is less or previous. Click switches the keys that have a lamp.
   property string selected: "color"
-  property bool roundDots: false
+  property bool roundDots: true   // the dot shape: round (the wallpaper's soft dots) or block
+  function setShape(round) {
+    roundDots = round
+    send(dotsId, "setShape", round ? "round" : "block")
+    persist()
+  }
+  onSelectedChanged: wheelCarry = 0
   readonly property var keyDefs: [
     { k: "color",  n: "COLOR",    g: "CH-A  DOTS" }, { k: "work",   n: "WORK" },
     { k: "space",  n: "SPACE" },                      { k: "bright", n: "BRIGHT" },
@@ -481,6 +487,27 @@ BarWidget {
     else if (isToggle(k)) stepKey(k, lit(k) ? -1 : 1)
   }
 
+  // A click or drag on the meter sets a dial straight to that height, and picks a color dot.
+  function meterPick(frac) {
+    var k = selected
+    if (!keyReady(k)) return
+    stateHoldUntil = Date.now() + 1500
+    var n = paletteNames()
+    if (k === "color") {
+      var name = n[clamp(Math.round(frac * (n.length - 1)), 0, n.length - 1)]
+      if (name !== dots.colorName) {
+        send(dotsId, "setColor", name)
+        var c = Object.assign({}, dots); c.colorName = name; dots = c
+      }
+    } else if (k === "ptr") {
+      var i = clamp(Math.round(frac * n.length), 0, n.length)
+      var want = i === 0 ? "" : n[i - 1]
+      if (want !== dots.cursorColor) setCursorColor(want)
+    } else if (k === "bright") { setDots("brightness", clamp(Math.round((0.2 + 0.8 * frac) * 20) / 20, 0.2, 1)); saveSoon.restart() }
+    else if (k === "glow") { setDots("glowStrength", clamp(Math.round(frac * 20) / 20, 0, 1)); saveSoon.restart() }
+    else if (k === "opac" && !video) setLevel(clamp(Math.round((15 + 85 * frac) / 5) * 5, 15, 100))
+  }
+
   property real wheelCarry: 0
   function wheelStep(deltaY) {
     wheelCarry += deltaY
@@ -523,8 +550,8 @@ BarWidget {
     return lines
   }
 
-  readonly property real keyW: Style.space(36)
-  readonly property real keyGap: Style.space(4)
+  readonly property real keyW: Style.space(38)
+  readonly property real keyGap: Style.space(6)
   readonly property real screenW: Style.space(120)
 
   // A faint grid of dots: the wallpaper's look, under the board and its screen.
@@ -676,7 +703,7 @@ BarWidget {
                   }
                   MouseArea {
                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: { root.roundDots = modelData; root.persist() }
+                    onClicked: root.setShape(modelData)
                   }
                 }
               }
@@ -690,7 +717,7 @@ BarWidget {
 
             Column {
               id: keysColumn
-              spacing: Style.space(6)
+              spacing: Style.space(8)
               Repeater {
                 model: [0, 4, 8]
                 Column {
@@ -720,7 +747,7 @@ BarWidget {
                         readonly property bool chosen: root.selected === def.k
                         readonly property bool ready: root.keyReady(def.k)
                         readonly property bool on: root.lit(def.k)
-                        width: root.keyW; height: Style.space(44)
+                        width: root.keyW; height: Style.space(46)
                         color: keyMouse.containsMouse || chosen ? root.keyHover : root.keyColor
                         border.width: chosen ? 2 : 1; border.color: chosen ? root.accent : "#000"
                         opacity: ready ? 1 : 0.4
@@ -746,16 +773,16 @@ BarWidget {
                           }
                         }
                         Grid {
-                          anchors.horizontalCenter: parent.horizontalCenter; y: Style.space(7)
+                          anchors.horizontalCenter: parent.horizontalCenter; y: Style.space(10)
                           columns: 7
                           Repeater {
                             model: 49
                             Rectangle {
                               required property int index
-                              width: Style.space(3); height: width
+                              width: Style.space(2.4); height: width
                               readonly property bool pixel: root.bits(key.def.k).charAt(index) === "1"
                               radius: root.roundDots ? width / 2 : 0
-                              scale: 0.86
+                              scale: 0.9
                               color: pixel ? (key.chosen || key.on ? root.accent : root.ink) : "transparent"
                             }
                           }
@@ -771,8 +798,9 @@ BarWidget {
                           id: keyMouse
                           anchors.fill: parent; hoverEnabled: true
                           cursorShape: root.isToggle(key.def.k) || key.def.k === "solid" ? Qt.PointingHandCursor : Qt.SizeVerCursor
-                          onEntered: { root.selected = key.def.k; root.wheelCarry = 0 }
+                          // Passing over a key only lights it. A click or a scroll picks it, and the screen follows.
                           onClicked: { root.selected = key.def.k; root.pressKey(key.def.k) }
+                          onWheel: function(wheel) { root.selected = key.def.k; root.wheelStep(wheel.angleDelta.y); wheel.accepted = true }
                         }
                       }
                     }
@@ -794,32 +822,65 @@ BarWidget {
                 clip: true
                 DotGrid { anchors.fill: parent; pitch: Style.space(3); size: 0.55; alpha: 0.2 }
 
-                // The vertical meter: dots rising from the bottom to the value.
+                // The vertical meter. For a dial it is dots rising to the value; for the two
+                // color keys the dots ARE the colors, one per color, and the lit one is the
+                // choice. Scroll moves along it; a click or drag on it sets it too.
                 Item {
                   id: meter
                   anchors.right: parent.right; anchors.rightMargin: Style.space(6)
                   anchors.top: parent.top; anchors.topMargin: Style.space(8)
                   anchors.bottom: parent.bottom; anchors.bottomMargin: Style.space(8)
-                  width: Style.space(8)
-                  readonly property int count: 22
+                  width: Style.space(12)
+                  readonly property bool colors: (root.selected === "color" || root.selected === "ptr") && root.keyReady(root.selected)
+                  readonly property var palette: root.paletteNames()
+                  // The pointer color has one more stop at the bottom: match the dots.
+                  readonly property int count: colors ? palette.length + (root.selected === "ptr" ? 1 : 0) : 22
                   readonly property real value: root.isToggle(root.selected)
                     ? (root.lit(root.selected) ? 1 : 0)
                     : (root.selected === "solid" ? 0 : root.level(root.selected))
-                  readonly property int head: Math.round(value * (count - 1))
+                  readonly property int head: colors
+                    ? (root.selected === "color" ? palette.indexOf(root.dots.colorName)
+                                                 : (root.dots.cursorColor === "" ? 0 : palette.indexOf(root.dots.cursorColor) + 1))
+                    : Math.round(value * (count - 1))
+                  function toneAt(index) {
+                    if (!colors) return root.accent
+                    if (root.selected === "ptr") return index === 0 ? root.accent : root.dots.palette[palette[index - 1]]
+                    return root.dots.palette[palette[index]]
+                  }
                   Repeater {
                     model: meter.count
                     Rectangle {
                       required property int index   // 0 is the bottom dot
-                      readonly property bool on: meter.value > 0.001 && index <= meter.head
+                      readonly property bool on: meter.colors ? true : (meter.value > 0.001 && index <= meter.head)
+                      readonly property bool isHead: index === meter.head && (meter.colors || on)
                       readonly property bool tick: index % 5 === 0
-                      width: index === meter.head && on ? Style.space(8) : (tick ? Style.space(6) : Style.space(4))
+                      readonly property bool match: meter.colors && root.selected === "ptr" && index === 0
+                      width: meter.colors ? (isHead ? Style.space(10) : Style.space(6))
+                                          : (isHead ? Style.space(9) : (tick ? Style.space(6) : Style.space(4)))
                       height: width
                       radius: root.roundDots ? width / 2 : 0
                       x: (meter.width - width) / 2
                       y: meter.height - (index + 0.5) * meter.height / meter.count - height / 2
-                      color: root.accent
-                      opacity: on ? (index === meter.head ? 1 : 0.35 + 0.5 * index / Math.max(1, meter.head)) : 0.14
+                      color: match ? "transparent" : meter.toneAt(index)
+                      border.width: match || (meter.colors && isHead) ? 1 : 0
+                      border.color: match ? root.accent : "white"
+                      opacity: meter.colors ? (isHead ? 1 : 0.5)
+                        : (on ? (isHead ? 1 : 0.35 + 0.5 * index / Math.max(1, meter.head)) : 0.14)
                     }
+                  }
+                  MouseArea {
+                    anchors.fill: parent; anchors.leftMargin: -Style.space(6); anchors.rightMargin: -Style.space(6)
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    enabled: root.keyReady(root.selected) && !root.isToggle(root.selected) && root.selected !== "solid"
+                    function frac(y) { return 1 - Math.max(0, Math.min(1, y / meter.height)) }
+                    onPressed: function(m) { root.meterPick(frac(m.y)) }
+                    onPositionChanged: function(m) {
+                      if (pressed) root.meterPick(frac(m.y))
+                      else if (root.selected === "color" && meter.colors)
+                        root.previewColor(meter.palette[Math.max(0, Math.min(meter.palette.length - 1, Math.round(frac(m.y) * (meter.palette.length - 1))))])
+                    }
+                    onExited: root.previewColor("")
                   }
                 }
 
@@ -845,41 +906,6 @@ BarWidget {
                     text: root.bigText(root.selected)
                   }
 
-                  // Colors: a grid of chips, click one to pick it.
-                  Grid {
-                    id: chips
-                    visible: (root.selected === "color" || root.selected === "ptr") && root.keyReady(root.selected)
-                    anchors.bottom: hint.top; anchors.bottomMargin: Style.space(6)
-                    columns: 4; spacing: Style.space(3)
-                    readonly property real chipW: (parent.width - spacing * 3) / 4
-                    Repeater {
-                      model: root.paletteNames()
-                      Rectangle {
-                        id: chip
-                        required property string modelData
-                        readonly property bool current: root.selected === "color"
-                          ? (root.dots && root.dots.colorName === modelData)
-                          : (root.dots && root.dots.cursorColor === modelData)
-                        width: chips.chipW; height: Style.space(9)
-                        radius: root.roundDots ? height / 2 : 0
-                        color: root.dots ? root.dots.palette[modelData] : "white"
-                        opacity: current ? 1 : 0.55
-                        border.width: current ? 1 : 0; border.color: "white"
-                        MouseArea {
-                          anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                          onClicked: {
-                            root.stateHoldUntil = Date.now() + 1500
-                            if (root.selected === "color") {
-                              root.send(root.dotsId, "setColor", chip.modelData)
-                              var c = Object.assign({}, root.dots); c.colorName = chip.modelData; root.dots = c
-                            } else root.setCursorColor(chip.modelData)
-                          }
-                          onEntered: if (root.selected === "color") root.previewColor(chip.modelData)
-                          onExited: root.previewColor("")
-                        }
-                      }
-                    }
-                  }
                   // Options: a short vertical list, the active one filled.
                   Column {
                     id: opts

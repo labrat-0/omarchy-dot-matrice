@@ -73,11 +73,13 @@ dots rising to its value.
   every window, and every new one, that level) and ALL SOLID. The window keys need OmaFade
   and grey out without it. Video apps and sites always stay solid.
 
-Hover a key to select it, then scroll over the board to change it: up for more or the next
-choice, down for less or the previous one. A mouse wheel and a two-finger trackpad swipe both
+Passing over a key only lights it. Click a key, or scroll over it, to pick it: the screen then
+shows it and stays put while you move around. Scroll to change it: up for more or the next
+choice, down for less or the previous one. On the color keys the meter's dots are the colors, and
+on the dials a click or drag on the meter sets the value. A mouse wheel and a two-finger trackpad swipe both
 work; left and right do nothing. Keys with a lamp (WORK, CURSOR, PING, NEW WIN) also switch with
-a click, and ALL SOLID is a click. The two small keys at the top right switch every pixel of the
-board between block dots and round dots. The panel saves its settings in its own bar entry in
+a click, and ALL SOLID is a click. The two small keys at the top right switch the dot shape, round or
+square, on the board and on the wallpaper itself (`setShape round` or `setShape block`). The panel saves its settings in its own bar entry in
 `~/.config/omarchy/shell.json` and puts them back when the shell starts. It talks to the wallpaper
 and to OmaFade through their command targets, with a deadline on every command, and uses no
 network.

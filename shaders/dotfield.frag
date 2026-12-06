@@ -25,6 +25,7 @@ layout(std140, binding = 0) uniform buf {
   float ringK;      // 0..1, how present the focused-window border is (0 = off)
   float level;      // 0.2..1, master brightness: scales grid and effects together
   float dotScale;   // dot size multiplier (1 = the original 0.75 px radius)
+  float squareDots; // 0 = round dots, 1 = square dots
   vec4 trail01;     // pointer trail, newest first: x0 y0 x1 y1 (logical px)
   vec4 trail23;
   vec4 trail45;
@@ -148,9 +149,12 @@ void main() {
         a += (0.62 - a) * heat * fall * fall;
       }
 
-      float px = length(s - pos) * dpr;
+      vec2 dv = abs(s - pos) * dpr;
+      float px = mix(length(dv), max(dv.x, dv.y), squareDots);   // round: distance; square: the larger axis
       float sgl = sg * (1.0 + 0.3 * litScan + 0.35 * ring);
-      float k = exp(-px * px / (2.0 * sgl * sgl)) * min(1.0, edge * (1.0 + max(litScan, ring)));
+      float soft = exp(-px * px / (2.0 * sgl * sgl));
+      float hard = 1.0 - smoothstep(sgl * 1.0, sgl * 1.45, px);   // a small square with a soft edge
+      float k = mix(soft, hard, squareDots) * min(1.0, edge * (1.0 + max(litScan, ring)));
       if (a * k > best) { best = a * k; bestLit = litScan; }
       ringBest = max(ringBest, ring * k);
     }
