@@ -23,7 +23,7 @@ BarWidget {
   readonly property string dotsId: "io.github.labrat-0.dot-matrice"
   readonly property string fadeId: "io.github.labrat-0.omafade"
   property var dots: null      // { brightness, density, workspaceColors, colorName, palette, themeActive }
-  property var fade: null      // { level, opaque, hasWindow, targetIsVideo, globalBorderless, classText }
+  property var fade: null      // { level, opaque, globalBorderless, defaultLevel }
   property bool popupOpen: false
   property bool pushedSaved: false
   property var outbox: []      // [{ target, method, arg }], newest per target+method
@@ -64,10 +64,8 @@ BarWidget {
     if (!f) { fade = null; return }
     var next = {
       level: Math.round(num(f.level, 100, 1, 100)), opaque: f.opaque === true,
-      hasWindow: /^0x[0-9a-f]+$/i.test(String(f.address || "")), targetIsVideo: f.video === true,
       globalBorderless: f.globalBorderless === true,
-      defaultLevel: Math.round(num(f.defaultLevel, 0, 0, 100)),
-      classText: String(f.className || "").replace(/[\x00-\x1f]/g, "").slice(0, 48)
+      defaultLevel: Math.round(num(f.defaultLevel, 0, 0, 100))
     }
     if (fade && (pendingFor(fadeId) || Date.now() < stateHoldUntil)) { next.level = fade.level; next.opaque = fade.opaque; next.defaultLevel = fade.defaultLevel }
     // BORDERLESS is a toggle on the other side: keep the clicked state for a
@@ -179,11 +177,6 @@ BarWidget {
     send(fadeId, "borderlessall")
     var copy = Object.assign({}, fade); copy.globalBorderless = !copy.globalBorderless; fade = copy
   }
-  function setLevel(v) {
-    if (!fade) return
-    var copy = Object.assign({}, fade); copy.level = Math.round(v); copy.opaque = false; fade = copy
-    send(fadeId, "set", Math.round(v))
-  }
 
   // The saved look lives in this widget's own bar entry (shell.json). The
   // wallpaper starts from its defaults, so the saved values are pushed to it
@@ -281,8 +274,7 @@ BarWidget {
   readonly property string face: bar ? bar.fontFamily : ""
   readonly property bool dotsReady: dots !== null && dots.themeActive === true
   readonly property string dotHex: dots && dots.palette ? (dots.palette[dots.colorName] || "#f4f4f5") : "#f4f4f5"
-  readonly property bool fadeReady: fade !== null && fade.hasWindow === true
-  readonly property bool video: fadeReady && fade.targetIsVideo === true
+  readonly property bool fadeReady: fade !== null   // OmaFade is installed and answering
 
   function titleCase(name) {
     return String(name || "").split("-").map(function(w) { return w.charAt(0).toUpperCase() + w.slice(1) }).join(" ")
@@ -291,7 +283,7 @@ BarWidget {
   readonly property string tooltipText: {
     var parts = []
     if (dotsReady) parts.push(titleCase(dots.colorName) + " dots")
-    if (fadeReady) parts.push(video ? "video, solid" : (fade.opaque ? "opaque" : fade.level + "% window"))
+    if (fadeReady) parts.push(ruleLevel >= 100 ? "windows solid" : ruleLevel + "% windows")
     return "OmaDots" + (parts.length ? " · " + parts.join(" · ") : "")
   }
 
@@ -358,14 +350,13 @@ BarWidget {
     { k: "space",  n: "SPACE" },                      { k: "bright", n: "BRIGHT" },
     { k: "glow",   n: "GLOW",     g: "CH-B  POINTER" }, { k: "cursor", n: "CURSOR" },
     { k: "ptr",    n: "PTR CLR" },                    { k: "ping",   n: "PING" },
-    { k: "border", n: "BORDER",   g: "CH-C  WINDOWS" }, { k: "opac",  n: "OPACITY" },
-    { k: "newwin", n: "NEW WIN" },                    { k: "solid",  n: "ALL SOLID" }
+    { k: "border", n: "BORDER",   g: "CH-C  WINDOWS" }, { k: "opac",  n: "OPACITY" }
   ]
-  readonly property var toggles: ({ work: 1, cursor: 1, ping: 1, newwin: 1 })
+  readonly property var toggles: ({ work: 1, cursor: 1, ping: 1 })
   readonly property var names: ({
     color: "DOT COLOR", work: "WORKSPACE COLORS", space: "DOT SPACING", bright: "BRIGHTNESS",
     glow: "GLOW", cursor: "DOT CURSOR", ptr: "POINTER COLOR", ping: "PING",
-    border: "WINDOW BORDER", opac: "WINDOW OPACITY", newwin: "NEW WINDOWS", solid: "ALL WINDOWS SOLID"
+    border: "WINDOW BORDER", opac: "WINDOW OPACITY"
   })
   // 7x7 pixel pictures, one string of seven rows per key.
   readonly property var icons: ({
@@ -378,16 +369,14 @@ BarWidget {
     ptr:    "1000000110000011100001111000111000010010000000100",
     ping:   "0011100010001010010011010101100100101000100011100",
     border: "1111111100000110000011000001100000110000011111111",
-    opac:   "1010101010101010101010101010101010101010101010101",
-    newwin: "1111111100000111111111000001100000110000011111111",
-    solid:  "1111111111111111111111111111111111111111111111111"
+    opac:   "1010101010101010101010101010101010101010101010101"
   })
 
 
   function bits(k) { return String(icons[k]).replace(/ /g, "") }
   function isToggle(k) { return toggles[k] === 1 }
   function keyReady(k) {
-    if (k === "opac" || k === "newwin" || k === "solid") return fadeReady
+    if (k === "opac") return fadeReady
     return dotsReady
   }
   function paletteNames() { return dots && dots.palette ? Object.keys(dots.palette) : [] }
@@ -399,7 +388,6 @@ BarWidget {
     if (k === "work") return dots.workspaceColors === true
     if (k === "cursor") return dots.cursor === true
     if (k === "ping") return dots.ping !== false
-    if (k === "newwin") return fade.defaultLevel > 0
     return false
   }
   // 0..1: where the selected control sits, for the bars and the ruler.
@@ -413,13 +401,13 @@ BarWidget {
     case "bright": return dots.brightness
     case "glow": return dots.glowStrength
     case "ptr": return (n.indexOf(dots.cursorColor) + 1) / Math.max(1, n.length + 1)
-    case "opac": return fade.opaque ? 1 : fade.level / 100
+    case "opac": return ruleLevel / 100
     default: return lit(k) ? 1 : 0
     }
   }
   function bigText(k) {
-    if (!dotsReady && k !== "opac" && k !== "newwin" && k !== "solid") return "N/A"
-    if (!fadeReady && (k === "opac" || k === "newwin" || k === "solid")) return "N/A"
+    if (!dotsReady && k !== "opac") return "N/A"
+    if (!fadeReady && k === "opac") return "N/A"
     switch (k) {
     case "color": return dots.colorName.replace(/-/g, " ").toUpperCase()
     case "work": return dots.workspaceColors ? "BY SPACE" : "ONE COLOR"
@@ -430,9 +418,7 @@ BarWidget {
     case "ptr": return dots.cursorColor === "" ? "MATCH" : dots.cursorColor.replace(/-/g, " ").toUpperCase()
     case "ping": return dots.ping !== false ? "EVERY 7S" : "ONCE"
     case "border": return borderMode.toUpperCase()
-    case "opac": return video ? "VIDEO" : (fade.opaque ? "SOLID" : fade.level + "%")
-    case "newwin": return fade.defaultLevel > 0 ? "AT " + fade.defaultLevel + "%" : "SOLID"
-    case "solid": return "CLEAR"
+    case "opac": return ruleLevel >= 100 ? "SOLID" : ruleLevel + "%"
     }
     return ""
   }
@@ -446,13 +432,13 @@ BarWidget {
     case "bright": return "20 - 100%"
     case "glow": return "OFF - 100%"
     case "opac": return "15 - 100%"
-    case "cursor": case "ping": case "work": case "newwin": return "ON / OFF"
+    case "cursor": case "ping": case "work": return "ON / OFF"
     }
     return ""
   }
   function hintText(k) {
-    if (!keyReady(k)) return k === "opac" || k === "newwin" || k === "solid" ? "NEEDS OMAFADE" : "DOT MATRICE THEME OFF"
-    if (k === "solid") return "CLICK: ALL SOLID"
+    if (!keyReady(k)) return k === "opac" ? "NEEDS OMAFADE" : "DOT MATRICE THEME OFF"
+    if (k === "opac") return "ALL WINDOWS, NEW ONES TOO"
     return isToggle(k) ? "CLICK: SWITCH" : ""
   }
 
@@ -481,24 +467,23 @@ BarWidget {
     case "border":
       var modes = ["normal", "dots", "none"]
       setBorderMode(modes[clamp(modes.indexOf(borderMode) + d, 0, 2)]); break
-    case "opac":
-      if (!video) setLevel(clamp(fade.level + d * 5, 15, 100)); break
-    case "newwin": allWindows(d > 0); break
+    case "opac": setRule(clamp(ruleLevel + d * 5, 15, 100)); break
     }
   }
-  // NEW WIN on: every open window and every new one takes the current level; off: solid.
-  function allWindows(on) {
+  // The window opacity is one rule: every open window takes it, and so does every new one.
+  // 100% is solid, which clears the rule.
+  readonly property int ruleLevel: fade && fade.defaultLevel > 0 ? fade.defaultLevel : 100
+  function setRule(v) {
     if (!fade) return
     var c = Object.assign({}, fade)
-    if (on && !video && fade.level < 100) { send(fadeId, "all", fade.level); c.defaultLevel = fade.level }
-    else { send(fadeId, "clear"); c.defaultLevel = 0; c.level = 100 }
+    if (v < 100) { send(fadeId, "all", v); c.defaultLevel = v; c.level = v; c.opaque = false }
+    else { send(fadeId, "clear"); c.defaultLevel = 0; c.level = 100; c.opaque = false }
     fade = c
   }
   function pressKey(k) {
     if (!keyReady(k)) return
     stateHoldUntil = Date.now() + 1500
-    if (k === "solid") allWindows(false)
-    else if (isToggle(k)) stepKey(k, lit(k) ? -1 : 1)
+    if (isToggle(k)) stepKey(k, lit(k) ? -1 : 1)
   }
 
   // A click or drag on the meter sets a dial straight to that height, and picks a color dot.
@@ -519,7 +504,7 @@ BarWidget {
       if (want !== dots.cursorColor) setCursorColor(want)
     } else if (k === "bright") { setDots("brightness", clamp(Math.round((0.2 + 0.8 * frac) * 20) / 20, 0.2, 1)); saveSoon.restart() }
     else if (k === "glow") { setDots("glowStrength", clamp(Math.round(frac * 20) / 20, 0, 1)); saveSoon.restart() }
-    else if (k === "opac" && !video) setLevel(clamp(Math.round((15 + 85 * frac) / 5) * 5, 15, 100))
+    else if (k === "opac") setRule(clamp(Math.round((15 + 85 * frac) / 5) * 5, 15, 100))
   }
 
   property real wheelCarry: 0
@@ -633,7 +618,7 @@ BarWidget {
   component Scope: Canvas {
     id: scope
     property real phase: 0
-    readonly property string sig: JSON.stringify([root.dots, root.fade ? [root.fade.level, root.fade.opaque] : 0, root.borderMode,
+    readonly property string sig: JSON.stringify([root.dots, root.ruleLevel, root.borderMode,
                                                   root.roundDots, root.accent.toString(), Math.round(phase * 10)])
     onSigChanged: requestPaint()
     onWidthChanged: requestPaint()
@@ -677,7 +662,7 @@ BarWidget {
       if (d.glowStrength > 0.01)
         for (var i = 1; i <= 8; i++) dot(px - i * pitch, py + Math.sin(i + scope.phase) * 0.6, dotR * 1.4, tone, d.glowStrength * (1 - i / 9))
       // the window: opacity hides the grid behind it, then the border
-      var level = root.fade ? (root.fade.opaque ? 1 : root.fade.level / 100) : 1
+      var level = root.ruleLevel / 100
       ctx.fillStyle = Qt.rgba(0.075, 0.08, 0.08, 0.15 + 0.8 * level)
       ctx.fillRect(wx, wy, ww, wh)
       if (root.borderMode === "normal") { ctx.strokeStyle = scope.rgba(tone, 0.7); ctx.lineWidth = 1; ctx.strokeRect(wx + 0.5, wy + 0.5, ww, wh) }
@@ -809,6 +794,7 @@ BarWidget {
                 Column {
                   id: channel
                   required property int modelData
+                  readonly property int count: Math.min(4, root.keyDefs.length - modelData)
                   spacing: Style.space(4)
                   Rectangle {   // label tape
                     width: tapeText.implicitWidth + Style.space(10); height: Style.space(11)
@@ -825,7 +811,7 @@ BarWidget {
                   Row {
                     spacing: root.keyGap
                     Repeater {
-                      model: 4
+                      model: channel.count
                       Rectangle {
                         id: key
                         required property int index
@@ -833,19 +819,20 @@ BarWidget {
                         readonly property bool chosen: root.selected === def.k
                         readonly property bool ready: root.keyReady(def.k)
                         readonly property bool on: root.lit(def.k)
-                        width: root.keyW; height: Style.space(46)
+                        width: channel.count === 4 ? root.keyW : (root.keyW * 4 + root.keyGap * 3 - root.keyGap * (channel.count - 1)) / channel.count
+                        height: Style.space(46)
                         color: chosen ? Qt.tint(root.keyHover, Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.1)) : (keyMouse.containsMouse ? root.keyHover : root.keyColor)
                         border.width: chosen ? 2 : 1; border.color: chosen ? root.accent : "#000"
                         opacity: ready ? 1 : 0.4
                         Rectangle {   // a switch's lamp
-                          visible: root.isToggle(key.def.k) || key.def.k === "solid"
+                          visible: root.isToggle(key.def.k)
                           x: parent.width - Style.space(9); y: Style.space(4)
                           width: Style.space(4); height: width
                           radius: root.roundDots ? width / 2 : 0
                           color: key.on ? root.accent : "#000"
                         }
                         Column {   // a dial's level
-                          visible: !root.isToggle(key.def.k) && key.def.k !== "solid"
+                          visible: !root.isToggle(key.def.k)
                           x: Style.space(4); y: Style.space(4)
                           spacing: 1
                           Repeater {
@@ -883,7 +870,7 @@ BarWidget {
                         MouseArea {
                           id: keyMouse
                           anchors.fill: parent; hoverEnabled: true
-                          cursorShape: root.isToggle(key.def.k) || key.def.k === "solid" ? Qt.PointingHandCursor : Qt.SizeVerCursor
+                          cursorShape: root.isToggle(key.def.k) ? Qt.PointingHandCursor : Qt.SizeVerCursor
                           // Passing over a key only lights it. A click or a scroll picks it, and the screen follows.
                           onClicked: { root.selected = key.def.k; root.pressKey(key.def.k) }
                           onWheel: function(wheel) { root.selected = key.def.k; root.wheelStep(wheel.angleDelta.y); wheel.accepted = true }
@@ -923,7 +910,7 @@ BarWidget {
                   readonly property int count: colors ? palette.length + (root.selected === "ptr" ? 1 : 0) : 22
                   readonly property real value: root.isToggle(root.selected)
                     ? (root.lit(root.selected) ? 1 : 0)
-                    : (root.selected === "solid" ? 0 : root.level(root.selected))
+                    : root.level(root.selected)
                   readonly property int head: colors
                     ? (root.selected === "color" ? palette.indexOf(root.dots.colorName)
                                                  : (root.dots.cursorColor === "" ? 0 : palette.indexOf(root.dots.cursorColor) + 1))
@@ -958,7 +945,7 @@ BarWidget {
                     anchors.fill: parent; anchors.leftMargin: -Style.space(6); anchors.rightMargin: -Style.space(6)
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    enabled: root.keyReady(root.selected) && !root.isToggle(root.selected) && root.selected !== "solid"
+                    enabled: root.keyReady(root.selected) && !root.isToggle(root.selected)
                     function frac(y) { return 1 - Math.max(0, Math.min(1, y / meter.height)) }
                     onPressed: function(m) { root.meterPick(frac(m.y)) }
                     onPositionChanged: function(m) {
@@ -1041,7 +1028,7 @@ BarWidget {
                       text: {
                         var at = 0
                         for (var i = 0; i < root.keyDefs.length; i++) if (root.keyDefs[i].k === root.selected) at = i + 1
-                        return (at < 10 ? "0" : "") + at + "/12  SCROLL ▲▼"
+                        return (at < 10 ? "0" : "") + at + "/" + root.keyDefs.length + "  SCROLL ▲▼"
                       }
                       color: root.accent; opacity: 0.55
                       font.family: root.face; font.pixelSize: Style.font.caption - 3

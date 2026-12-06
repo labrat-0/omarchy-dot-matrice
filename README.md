@@ -61,7 +61,7 @@ Click the palette icon in the bar (the dots in your current color).
 
 <p align="center"><img src="panel-demo.webp" alt="The Dot Matrice panel switching colors: the dot clusters, the panel accent and the whole wallpaper change together" width="420"></p>
 
-The panel is one small instrument board: twelve keys in three channels on the left, and a tall
+The panel is one small instrument board: ten keys in three channels on the left, and a tall
 dot-matrix screen on the right that reads out whatever key you point at, with a vertical meter of
 dots rising to its value.
 
@@ -69,9 +69,9 @@ dots rising to its value.
   keep it), WORK (color per workspace), SPACE (fine, normal, wide), BRIGHT.
 - **CH-B pointer:** GLOW, CURSOR (the dot pointer), PTR CLR (its color, or match the dots) and
   PING (twinkle again every seven seconds).
-- **CH-C windows:** BORDER (normal, dots, none), OPACITY of the focused window, NEW WIN (give
-  every window, and every new one, that level) and ALL SOLID. The window keys need OmaFade
-  and grey out without it. Video apps and sites always stay solid.
+- **CH-C windows:** BORDER (normal, dots, none) and OPACITY. Opacity is one rule: the level you
+  set applies to every open window and to every window you open later, and 100% is solid. OPACITY
+  needs OmaFade and greys out without it. Video apps and sites always stay solid.
 
 Passing over a key only lights it. Click a key, or scroll over it, to pick it: the screen then
 shows it and stays put while you move around. Scroll to change it: up for more or the next
