@@ -25,13 +25,13 @@ Item {
   readonly property bool themeActive: String(themeFile.text()).trim() === themeSlug
 
   // The dot color follows the selected theme background: each background is
-  // named for its color (01-white.png ... 11-steel.png). Omarchy replaces the
+  // named for its color (01-white.png ... 12-red.png). Omarchy replaces the
   // `background` link when you switch, so watching its folder (no polling)
   // tells us to read the link again.
   readonly property var palette: ({
     "white": "#f4f4f5", "ice-blue": "#6fd0ff", "sage": "#8fe57a", "amber": "#ffb52e",
     "soft-violet": "#b19bff", "purple": "#a45cff", "rose": "#ff7ab8", "teal": "#2fe6d2",
-    "mint": "#6dffc9", "coral": "#ff7a5c", "steel": "#8fb4e8"
+    "mint": "#6dffc9", "coral": "#ff7a5c", "steel": "#8fb4e8", "red": "#ff4d5a"
   })
   property string backgroundPath: ""
   readonly property string chosenColor: {
