@@ -324,7 +324,7 @@ BarWidget {
   readonly property color accent: dotsReady ? dotHex : ink
 
   // ------------------------------------------------------------------ board
-  // A grid of tiles, one per setting, each a small dot picture. Click a tile
+  // A grid of tiles, one per setting, each a small picture of 13x13 dots. Click a tile
   // to step it to its next value; right-click steps back. The dots under the
   // picture show where it is. The wallpaper changes at once.
   property bool roundDots: true   // the dot shape, on the panel and the wallpaper
@@ -388,7 +388,7 @@ BarWidget {
     }
   }
 
-  // The tiles. Pictures are 7x7 dots, "#" lit. `mark` is how the dots under
+  // The tiles. `mark` is how the dots under
   // the picture show the value: "pick" lights the one chosen, "fill" lights
   // up to the level, "lamp" is one dot for on or off.
   readonly property var tiles: [
@@ -450,7 +450,7 @@ BarWidget {
     return tileOn(k) ? "On" : "Off"
   }
   property string hoverKey: ""
-  readonly property var arts: ({ circle: "..###...#####.#####################.#####...###..", fine: "#################################################", normal: "#.#.#.#.......#.#.#.#.......#.#.#.#.......#.#.#.#", wide: "#..#..#..............#..#..#..............#..#..#", sun: "#..#..#.#...#...###..#.###.#..###...#...#.#..#..#", round: "..###...#####.#####################.#####...###..", square: "........#####..#####..#####..#####..#####........", quad: "###.######.######.###.......###.######.######.###", one: "#################################################", arrow: "#......##.....###....####...#####..##.##..#...##.", dotptr: "...#............###..#.###.#..###............#...", trail: "............##...####.######...####.....##.......", ping1: "................###....###....###................", ping2: "..###...#...#.#.###.##.###.##.###.#.#...#...###..", line: "########.....##.....##.....##.....##.....########", dots: "#.#.#.#.......#.....#.......#.....#.......#.#.#.#", none: ".................................................", win: "#################################################" })
+  readonly property var arts: ({ circle: ".....###........#######.....#########...###########..###########.#######################################.###########..###########...#########.....#######........###.....", fine: "#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#", normal: "#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#", wide: "#...#...#...#.......................................#...#...#...#.......................................#...#...#...#.......................................#...#...#...#", sun: "#.....#.....#.#....#....#................................###.........#####....##..#####..##....#####.........###................................#....#....#.#.....#.....#", round: ".....###........#######.....#########...###########..###########.#######################################.###########..###########...#########.....#######........###.....", square: "..............###########..###########..###########..###########..###########..###########..###########..###########..###########..###########..###########..............", quad: "######.############.############.############.############.############.######.............######.############.############.############.############.############.######", arrow: "#............##...........###..........####.........#####........######.......#######......########.....#########....#####........##.###.......#...###...........##......", dotptr: "......#.........................#.....................................###.....#.#..###..#.#.....###.....................................#.........................#......", trail: ".............................................................###......#####################.....########.........###.....................................................", ping1: ".........................................................###.........#####........#####........#####.........###.........................................................", ping2: "....#####......##.....##...##..###..##..#.##...##.#.#..#.....#..##.#..###..#.##.#..###..#.##.#..###..#.##..#.....#..#.#.##...##.#..##..###..##...##.....##......#####....", line: "##############...........##...........##...........##...........##...........##...........##...........##...........##...........##...........##...........##############", dots: "#.#.#.#.#.#.#.............#...........#.............#...........#.............#...........#.............#...........#.............#...........#.............#.#.#.#.#.#.#", none: ".........................................................................................................................................................................", win: "#########################################################################################################################################################################" })
   // The picture follows the value, so a tile shows what it is set to.
   function tileArt(k) {
     if (!keyReady(k)) return arts.none
@@ -473,15 +473,15 @@ BarWidget {
   function dotLevel(k, i) {
     if (!keyReady(k)) return 1
     if (k === "bright") return dots.brightness
-    if (k === "glow") { var col = i % 7; return dots.glowStrength * (0.3 + 0.7 * col / 6) }
-    if (k === "opac") return ruleLevel >= 100 ? 1 : ((i * 7 + Math.floor(i / 7) * 3) % 10) < ruleLevel / 10 ? 0.9 : 0.12
+    if (k === "glow") { var col = i % 13; return dots.glowStrength * (0.3 + 0.7 * col / 12) }
+    if (k === "opac") return ruleLevel >= 100 ? 1 : ((i * 7 + Math.floor(i / 13) * 3) % 10) < ruleLevel / 10 ? 0.9 : 0.12
     if (k === "border" && borderMode === "none") return 0.15
     return 1
   }
   // Per-workspace colors show four colors; everything else is one color.
   function dotColorAt(k, i, base) {
     if (k === "work" && dotsReady && dots.workspaceColors) {
-      var n = paletteNames(), q = (Math.floor(i / 7) > 3 ? 2 : 0) + (i % 7 > 3 ? 1 : 0)
+      var n = paletteNames(), q = (Math.floor(i / 13) > 6 ? 2 : 0) + (i % 13 > 6 ? 1 : 0)
       var at = n.indexOf(dots.colorName)
       return dots.palette[n[(at + q) % n.length]]
     }
@@ -505,7 +505,8 @@ BarWidget {
 
   readonly property real tileSize: Style.space(60)
   readonly property real dotSize: Style.space(4)
-  readonly property real dotGap: Style.space(2)
+  readonly property real dotGap: Style.space(1.2)
+  readonly property real fineDot: Style.space(2.4)   // a dot in the pictures
 
   PopupCard {
     id: popup
@@ -533,7 +534,7 @@ BarWidget {
             readonly property bool ready: root.keyReady(k)
             readonly property bool on: root.tileOn(k)
             readonly property color ink: root.tileColor(k)
-            readonly property string art: root.tileArt(k)
+            readonly property string art: root.tileArt(k) || ""
             width: root.tileSize
             height: root.tileSize
             opacity: ready ? 1 : 0.3
@@ -547,16 +548,16 @@ BarWidget {
               opacity: area.containsMouse && tile.ready ? 0.45 : 0.1
             }
             Grid {
-              columns: 7
+              columns: 13
               spacing: root.dotGap
               anchors.horizontalCenter: parent.horizontalCenter
               y: Style.space(8)
               Repeater {
-                model: 49
+                model: 169
                 Rectangle {
                   required property int index
                   readonly property bool lit: tile.art.charAt(index) === "#"
-                  width: root.dotSize; height: root.dotSize
+                  width: root.fineDot; height: root.fineDot
                   radius: root.roundDots ? width / 2 : 0
                   color: lit ? root.dotColorAt(tile.k, index, tile.ink) : root.ink
                   opacity: lit ? (tile.on ? Math.max(0.12, root.dotLevel(tile.k, index)) : 0.35) : 0.07
