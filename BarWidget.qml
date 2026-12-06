@@ -65,6 +65,9 @@ BarWidget {
       classText: String(f.className || "").replace(/[\x00-\x1f]/g, "").slice(0, 48)
     }
     if (fade && pendingFor(fadeId)) next.level = fade.level
+    // BORDERLESS is a toggle on the other side: keep the clicked state for a
+    // moment so a reply that was already on its way cannot flip the button back.
+    if (fade && Date.now() < borderHoldUntil) next.globalBorderless = fade.globalBorderless
     fade = next
   }
 
@@ -114,6 +117,13 @@ BarWidget {
     var arg = typeof value === "boolean" ? (value ? "on" : "off") : value
     send(dotsId, method, arg)
     persist()
+  }
+  property real borderHoldUntil: 0
+  function toggleBorderless() {
+    if (!fade || Date.now() < borderHoldUntil) return   // one toggle at a time
+    borderHoldUntil = Date.now() + 2500
+    send(fadeId, "borderlessall")
+    var copy = Object.assign({}, fade); copy.globalBorderless = !copy.globalBorderless; fade = copy
   }
   function setLevel(v) {
     if (!fade) return
@@ -543,7 +553,7 @@ BarWidget {
             width: (parent.width - Style.space(4) * 2) / 3
             text: "BORDERLESS"
             lit: root.fade && root.fade.globalBorderless
-            onClicked: if (root.fade) { root.send(root.fadeId, "borderlessall"); var c = Object.assign({}, root.fade); c.globalBorderless = !c.globalBorderless; root.fade = c }
+            onClicked: root.toggleBorderless()
           }
           Chip {
             width: (parent.width - Style.space(4) * 2) / 3
