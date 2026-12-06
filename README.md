@@ -120,23 +120,25 @@ plain border stays.
 
 ## Dot pointer
 
-The panel has a DOT CURSOR switch. On, your pointer becomes a small white block of dots with a
-crosshair. While the pointer is still, a ring of dots pulses around it so it is easy to find, and
-it returns to the plain dots as soon as you move. Off, your normal pointer comes back at once.
+The CURSOR switch in the panel turns your pointer into a small block of dots with a crosshair.
+When you stop moving it, the dots of the wallpaper around it breathe out and back for a few
+seconds, the way they part when you move, so you can tell where it is; then the grid settles and
+stays still. The pulse is drawn by the wallpaper, so you see it where the wallpaper shows (the
+gaps, and through see-through windows). Off, your normal pointer comes back at once.
 
 The swatch next to the switch sets the pointer's color. A ring of dots means "match my dots", so it
 follows whichever dot color you pick; click it to step through the colors for the pointer alone
 (right-click steps back). From the command line: `setCursorColor teal` or `setCursorColor match`.
 
-It works through `bin/dot-cursor.py`, which runs only while the switch is on. The first time, it
-writes five small cursor themes into your icon folder (`~/.local/share/icons/DotMatrice-Cursor-*`).
-It checks the pointer position through Hyprland's own socket and changes the cursor only when
-needed. Turning it off, reloading the shell, or stopping the helper restores the default pointer.
+It works through `bin/dot-cursor.py`, which runs only while the switch is on. It writes one small
+cursor theme into your icon folder (`~/.local/share/icons/DotMatrice-Cursor-rest`), asks Hyprland
+to use it, and then just waits. Turning it off, reloading the shell, or stopping the helper puts
+the default pointer back.
 
 ## Performance
 
-It redraws at 30 fps only while the mouse is moving and for a moment after, then holds a still
-frame. The cursor position comes from Hyprland's own socket, so no process is spawned per frame.
+It redraws at 30 fps only while the mouse is moving and for a moment after (and for about eight
+seconds of pulse when the dot pointer is on), then holds a still frame. The cursor position comes from Hyprland's own socket, so no process is spawned per frame.
 
 ## Works with OmaFade
 

@@ -334,7 +334,15 @@ Item {
       // Only the mouse moves the dots, so redraw only around mouse activity.
       // The trail needs frames until its last point has faded.
       readonly property bool trailing: root.trail.length > 0 && now - root.trail[root.trail.length - 1].t < root.trailMs
-      readonly property bool live: visible && (moving || trailing || field.mouseK > 0.002
+      // A resting pointer (with the dot pointer on) breathes the dots around it for
+      // a few seconds, the way they part when you move: out and back, eased in and
+      // out, so you can tell where it is. Then the grid settles and stays still.
+      readonly property real restFor: now - root.lastMove
+      readonly property bool pulsing: root.dotCursor && visible && restFor > 700 && restFor < 8700
+      readonly property real pulseNow: !pulsing ? 0
+        : 0.7 * Math.min(1, (restFor - 700) / 300) * Math.min(1, (8700 - restFor) / 700)
+            * (0.5 - 0.5 * Math.cos(2 * Math.PI * (restFor - 700) / 1800))
+      readonly property bool live: visible && (moving || trailing || pulsing || field.mouseK > 0.002
                                                || Math.abs(field.heat - field.heatTarget) > 0.002)
       // The border shows on the screen the focused window is on.
       readonly property bool ringOn: root.dotBorder && root.focusValid && monitor !== null && monitor.id === root.focusRect.monitor
@@ -385,6 +393,7 @@ Item {
         property size size: Qt.size(width, height)
         property point mouse: win.local
         property real mouseK: win.now - root.lastMove < 700 ? 1 : 0
+        property real pulse: win.pulseNow
         // Bloom: once the mouse rests ~0.7 s, the dots around it light up in color.
         readonly property real heatTarget: win.now - root.lastMove > 700 ? 1 : 0
         property real heat: heatTarget

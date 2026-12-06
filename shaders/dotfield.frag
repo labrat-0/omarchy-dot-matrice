@@ -18,6 +18,7 @@ layout(std140, binding = 0) uniform buf {
   float intensity;  // grid-to-effect contrast (fixed by the service)
   float dpr;        // device pixels per logical px
   float mouseK;     // 0..1, how present the pointer is (eases in on move, out after)
+  float pulse;      // 0..1, a resting pointer breathing the dots around it, like movement
   float heat;       // 0..1, bloom around a resting pointer (dots light up in full color)
   float glowStrength; // 0..1, how bright the trail glow is (0 = off)
   float ringK;      // 0..1, how present the focused-window border is (0 = off)
@@ -81,7 +82,8 @@ void main() {
   float ringBest = 0.0;  // strongest window-border dot shape here (0 away from the border)
   float glowR = 110.0, pushR = 90.0, pushAmt = 14.0;
   // Near the pointer dots can be pushed up to ~3 cells, so search wider there.
-  bool nearMouse = mouseK > 0.001 && length(s - mouse) < pushR + 3.0 * gap;
+  float push = max(mouseK, pulse);   // moving or resting-and-pulsing: the dots part around the pointer
+  bool nearMouse = push > 0.001 && length(s - mouse) < pushR + 3.0 * gap;
   // Trail width is fixed (a slim streak); `glowStrength` sets how bright.
   const float coreR = 5.0;                            // trail half-width, logical px
 
@@ -94,11 +96,11 @@ void main() {
       vec2 pos = s0;
 
       // The pointer: a spotlight that brightens dots, and a push that clears a pocket.
-      if (mouseK > 0.001) {
+      if (push > 0.001) {
         vec2 dm = pos - mouse; float dd = length(dm);
         // The round spotlight is the old look; with the trail on, the trail is the light.
         if (glowStrength <= 0.001) a += (0.42 - a) * mouseK * max(0.0, 1.0 - dd / glowR);
-        if (dd < pushR && dd > 0.001) { float f = 1.0 - dd / pushR; pos += dm / dd * f * f * pushAmt * mouseK; }
+        if (dd < pushR && dd > 0.001) { float f = 1.0 - dd / pushR; pos += dm / dd * f * f * pushAmt * push; }
       }
       // The glow is the dots themselves: along the pointer's trail they light
       // toward full color, broken up like a scan line (every other row

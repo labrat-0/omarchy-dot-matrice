@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
-"""Dot Matrice pointer: a white block of dots with a small crosshair. While the
-pointer is still, a ring of dots pulses around it so it is easy to find.
+"""Dot Matrice pointer: a block of dots with a small crosshair.
 
-  dot-cursor.py run [rrggbb]   keep the dot pointer on (white unless a color is given) until
-                               SIGTERM, which restores the default pointer
+  dot-cursor.py run [rrggbb]   show the dot pointer (white unless a color is given) until
+                               SIGTERM, which puts the default pointer back
 
-It writes its cursor theme into the user's icon folder once (DotMatrice-Cursor-*),
-then only asks Hyprland for the pointer position and changes the cursor when needed.
+It writes one cursor theme into the user's icon folder (DotMatrice-Cursor-rest), asks Hyprland
+to use it, and then just waits. The pulse that helps you find a resting pointer is drawn by
+the wallpaper, not here.
 """
-import json, math, os, re, signal, socket, struct, subprocess, sys, time
+import os, re, signal, struct, subprocess, sys, threading
 
 DEFAULT_COLOR = "f4f4f5"           # white
 SIZES = (24, 32, 48)                # cursor sizes written into the theme
 SET_SIZE = "32"                     # size asked of Hyprland
 THEME = "DotMatrice-Cursor"
-VERSION = "2"
-PULSES = (0.30, 0.42, 0.54, 0.66)   # ring radius, as a share of the cursor size
-STILL_TICKS = 6                     # 6 x 0.25 s without movement before the pulse
-TICK = 0.25
+VERSION = "3"
 
 
 def icons_dir():
@@ -43,15 +40,6 @@ def crosshair(size):
         pts += [(c + d, c, 0.8, r), (c - d, c, 0.8, r), (c, c + d, 0.8, r), (c, c - d, 0.8, r)]
         k += 1
     return pts
-
-
-def ring(size, share, weight):
-    c = (size - 1) / 2.0
-    radius = share * size
-    n = max(24, int(2 * 3.14159 * radius / 1.6))
-    r = max(0.45, size * 0.018)
-    return [(c + math.cos(2 * math.pi * k / n) * radius,
-             c + math.sin(2 * math.pi * k / n) * radius, weight, r) for k in range(n)]
 
 
 def frame(size, centers, color):
@@ -99,41 +87,18 @@ def write_theme(path, chunks):
 
 def generate(hexcolor):
     root = icons_dir()
-    rest_index = os.path.join(root, f"{THEME}-rest", "index.theme")
+    theme_dir = os.path.join(root, f"{THEME}-rest")
+    index = os.path.join(theme_dir, "index.theme")
     stamp = f"Version={VERSION}-{hexcolor}"
-    if os.path.exists(rest_index) and stamp in open(rest_index).read():
+    if os.path.exists(index) and stamp in open(index).read():
         return
     color = tuple(int(hexcolor[i:i + 2], 16) for i in (0, 2, 4))
-    frames = {"rest": lambda s: block(s) + crosshair(s)}
-    for i, share in enumerate(PULSES):
-        weight = max(0.12, 0.5 - 0.1 * i)
-        frames[f"pulse{i}"] = (lambda s, sh=share, w=weight: block(s) + crosshair(s) + ring(s, sh, w))
-    for name, make in frames.items():
-        theme_dir = os.path.join(root, f"{THEME}-{name}")
-        os.makedirs(os.path.join(theme_dir, "cursors"), exist_ok=True)
-        chunks = [(s, frame(s, make(s), color)) for s in SIZES]
-        for shape in ("default", "pointer", "text"):
-            write_theme(os.path.join(theme_dir, "cursors", shape), chunks)
-        with open(os.path.join(theme_dir, "index.theme"), "w") as f:
-            f.write(f"[Icon Theme]\nName={THEME}-{name}\nComment=Dot Matrice pointer\n{stamp}\n")
-
-
-def cursorpos():
-    runtime = os.environ["XDG_RUNTIME_DIR"]
-    sig = os.environ["HYPRLAND_INSTANCE_SIGNATURE"]
-    path = os.path.join(runtime, "hypr", sig, ".socket.sock")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(1.0)
-        s.connect(path)
-        s.sendall(b"j/cursorpos")
-        data = b""
-        while True:
-            chunk = s.recv(4096)
-            if not chunk:
-                break
-            data += chunk
-    d = json.loads(data.decode())
-    return (d["x"], d["y"])
+    os.makedirs(os.path.join(theme_dir, "cursors"), exist_ok=True)
+    chunks = [(s, frame(s, block(s) + crosshair(s), color)) for s in SIZES]
+    for shape in ("default", "pointer", "text"):
+        write_theme(os.path.join(theme_dir, "cursors", shape), chunks)
+    with open(index, "w") as f:
+        f.write(f"[Icon Theme]\nName={THEME}-rest\nComment=Dot Matrice pointer\n{stamp}\n")
 
 
 def setcursor(name, size):
@@ -143,33 +108,13 @@ def setcursor(name, size):
 
 def run(hexcolor):
     generate(hexcolor)
-    stop = False
-
-    def halt(*_):
-        nonlocal stop
-        stop = True
-
-    signal.signal(signal.SIGTERM, halt)
-    signal.signal(signal.SIGINT, halt)
-    last, still, step, mode = None, 0, 0, None
+    done = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: done.set())
+    signal.signal(signal.SIGINT, lambda *_: done.set())
+    setcursor(f"{THEME}-rest", SET_SIZE)
     try:
-        while not stop:
-            try:
-                pos = cursorpos()
-            except (OSError, ValueError, KeyError):
-                pos = last
-            if pos != last:
-                last, still = pos, 0
-                if mode != "rest":
-                    setcursor(f"{THEME}-rest", SET_SIZE)
-                    mode = "rest"
-            else:
-                still += 1
-                if still >= STILL_TICKS:
-                    setcursor(f"{THEME}-pulse{step}", SET_SIZE)
-                    mode = "pulse"
-                    step = (step + 1) % len(PULSES)
-            time.sleep(TICK)
+        while not done.wait(3600):
+            pass
     finally:
         setcursor("default", "24")
 
