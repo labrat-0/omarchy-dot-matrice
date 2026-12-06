@@ -61,17 +61,25 @@ Click the palette icon in the bar (the dots in your current color).
 
 <p align="center"><img src="panel-demo.webp" alt="The Dot Matrice panel switching colors: the dot clusters, the panel accent and the whole wallpaper change together" width="420"></p>
 
-- **Dots:** colors as dot clusters (hover one to preview it on the wallpaper, click to keep
-  it), density (fine, normal, wide), color per workspace, and sliders for brightness, the trail
-  glow.
-- **Window** (needs OmaFade): opacity of the focused window with presets, ALL to set every
-  window and every new one to that level, and ALL SOLID. Video apps and sites always
-  stay solid. Without OmaFade this section is greyed out.
+The panel is one small instrument board: a screen on top that reads out whatever you point at,
+a ruler under it, and twelve keys in three channels.
 
-Sliders follow the mouse and the scroll wheel; right-click one to reset it. The panel saves its
-settings in its own bar entry in `~/.config/omarchy/shell.json` and puts them back when the shell
-starts. It talks to the wallpaper and to OmaFade through their command targets, with a deadline
-on every command, and uses no network.
+- **CH-A dots:** COLOR (hover a chip on the screen to preview it on the wallpaper, click to
+  keep it), WORK (color per workspace), SPACE (fine, normal, wide), BRIGHT.
+- **CH-B pointer:** GLOW, CURSOR (the dot pointer), PTR CLR (its color, or match the dots) and
+  PING (twinkle again every seven seconds).
+- **CH-C windows:** BORDER (normal, dots, none), OPACITY of the focused window, NEW WIN (give
+  every window, and every new one, that level) and ALL SOLID. The window keys need OmaFade
+  and grey out without it. Video apps and sites always stay solid.
+
+Hover a key to select it, then scroll over the board to change it: up for more or the next
+choice, down for less or the previous one. A mouse wheel and a two-finger trackpad swipe both
+work; left and right do nothing. Keys with a lamp (WORK, CURSOR, PING, NEW WIN) also switch with
+a click, and ALL SOLID is a click. The two small keys at the top right switch every pixel of the
+board between block dots and round dots. The panel saves its settings in its own bar entry in
+`~/.config/omarchy/shell.json` and puts them back when the shell starts. It talks to the wallpaper
+and to OmaFade through their command targets, with a deadline on every command, and uses no
+network.
 
 ## Settings
 

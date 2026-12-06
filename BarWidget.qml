@@ -197,6 +197,7 @@ BarWidget {
     if (setting("dotCursor", false) === true) setDotsOption("cursor", "setCursor", true)
     if (setting("dotBorder", false) === true) setDotsOption("border", "setBorder", true)
     if (setting("dotPing", true) === false) setDotsOption("ping", "setPing", false)
+    roundDots = setting("dotRound", false) === true
     var savedCursorColor = String(setting("dotCursorColor", ""))
     if (savedCursorColor !== "" && dots.palette[savedCursorColor]) setCursorColor(savedCursorColor)
   }
@@ -213,7 +214,8 @@ BarWidget {
       dotCursor: dots.cursor === true,
       dotBorder: dots.border === true,
       dotCursorColor: dots.cursorColor,
-      dotPing: dots.ping !== false
+      dotPing: dots.ping !== false,
+      dotRound: roundDots
     })
   }
   function save(key, value) { persist() }
@@ -332,9 +334,162 @@ BarWidget {
   }
 
 
-  readonly property real labelWidth: Style.space(52)
-  readonly property real valueWidth: Style.space(34)
   readonly property color accent: dotsReady ? dotHex : ink
+
+  // ------------------------------------------------------------------ board
+  // The panel is one instrument board: a screen that reads out the selected
+  // control, a ruler, and twelve keys in three channels. Hover a key to select
+  // it and scroll (wheel, or two fingers up and down) to change it; up is more
+  // or next, down is less or previous. Click switches the keys that have a lamp.
+  property string selected: "color"
+  property bool roundDots: false
+  readonly property var keyDefs: [
+    { k: "color",  n: "COLOR",    g: "CH-A  DOTS" }, { k: "work",   n: "WORK" },
+    { k: "space",  n: "SPACE" },                      { k: "bright", n: "BRIGHT" },
+    { k: "glow",   n: "GLOW",     g: "CH-B  POINTER" }, { k: "cursor", n: "CURSOR" },
+    { k: "ptr",    n: "PTR CLR" },                    { k: "ping",   n: "PING" },
+    { k: "border", n: "BORDER",   g: "CH-C  WINDOWS" }, { k: "opac",  n: "OPACITY" },
+    { k: "newwin", n: "NEW WIN" },                    { k: "solid",  n: "ALL SOLID" }
+  ]
+  readonly property var toggles: ({ work: 1, cursor: 1, ping: 1, newwin: 1 })
+  readonly property var names: ({
+    color: "DOT COLOR", work: "WORKSPACE COLORS", space: "DOT SPACING", bright: "BRIGHTNESS",
+    glow: "GLOW", cursor: "DOT CURSOR", ptr: "POINTER COLOR", ping: "PING",
+    border: "WINDOW BORDER", opac: "WINDOW OPACITY", newwin: "NEW WINDOWS", solid: "ALL WINDOWS SOLID"
+  })
+  // 7x7 pixel pictures, one string of seven rows per key.
+  readonly property var icons: ({
+    color:  "0000000010101000000000101010000000001010100000000",
+    work:   "0011100001010011111111000001111111110000011111111",
+    space:  "1010101000000010101010000000101010100000001010101",
+    bright: "0001000100000100111000111110001110010000010001000",
+    glow:   "1001001010101000111001111111001110001010101001001",
+    cursor: "0001000000100000111001111111001110000010000001000",
+    ptr:    "1000000110000011100001111000111000010010000000100",
+    ping:   "0011100010001010010011010101100100101000100011100",
+    border: "1111111100000110000011000001100000110000011111111",
+    opac:   "1010101010101010101010101010101010101010101010101",
+    newwin: "1111111100000111111111000001100000110000011111111",
+    solid:  "1111111111111111111111111111111111111111111111111"
+  })
+
+
+  function bits(k) { return String(icons[k]).replace(/ /g, "") }
+  function isToggle(k) { return toggles[k] === 1 }
+  function keyReady(k) {
+    if (k === "opac" || k === "newwin" || k === "solid") return fadeReady
+    return dotsReady
+  }
+  function paletteNames() { return dots && dots.palette ? Object.keys(dots.palette) : [] }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
+  function round2(v) { return Math.round(v * 100) / 100 }
+
+  function lit(k) {
+    if (!keyReady(k)) return false
+    if (k === "work") return dots.workspaceColors === true
+    if (k === "cursor") return dots.cursor === true
+    if (k === "ping") return dots.ping !== false
+    if (k === "newwin") return fade.defaultLevel > 0
+    return false
+  }
+  // 0..1: where the selected control sits, for the bars and the ruler.
+  function level(k) {
+    if (!keyReady(k)) return 0
+    var n = paletteNames()
+    switch (k) {
+    case "color": return (n.indexOf(dots.colorName) + 1) / Math.max(1, n.length)
+    case "space": return (["fine", "normal", "wide"].indexOf(dots.density) + 1) / 3
+    case "border": return (["normal", "dots", "none"].indexOf(borderMode) + 1) / 3
+    case "bright": return dots.brightness
+    case "glow": return dots.glowStrength
+    case "ptr": return (n.indexOf(dots.cursorColor) + 1) / Math.max(1, n.length + 1)
+    case "opac": return fade.opaque ? 1 : fade.level / 100
+    default: return lit(k) ? 1 : 0
+    }
+  }
+  function bigText(k) {
+    if (!dotsReady && k !== "opac" && k !== "newwin" && k !== "solid") return "N/A"
+    if (!fadeReady && (k === "opac" || k === "newwin" || k === "solid")) return "N/A"
+    switch (k) {
+    case "color": return dots.colorName.replace(/-/g, " ").toUpperCase()
+    case "work": return dots.workspaceColors ? "BY SPACE" : "ONE COLOR"
+    case "space": return dots.density.toUpperCase()
+    case "bright": return Math.round(dots.brightness * 100) + "%"
+    case "glow": return dots.glowStrength < 0.01 ? "OFF" : Math.round(dots.glowStrength * 100) + "%"
+    case "cursor": return dots.cursor ? "ON" : "OFF"
+    case "ptr": return dots.cursorColor === "" ? "MATCH" : dots.cursorColor.replace(/-/g, " ").toUpperCase()
+    case "ping": return dots.ping !== false ? "EVERY 7S" : "ONCE"
+    case "border": return borderMode.toUpperCase()
+    case "opac": return video ? "VIDEO" : (fade.opaque ? "SOLID" : fade.level + "%")
+    case "newwin": return fade.defaultLevel > 0 ? "AT " + fade.defaultLevel + "%" : "SOLID"
+    case "solid": return "CLEAR"
+    }
+    return ""
+  }
+  function hintText(k) {
+    if (!keyReady(k)) return k === "opac" || k === "newwin" || k === "solid" ? "NEEDS OMAFADE" : "DOT MATRICE THEME OFF"
+    if (k === "solid") return "CLICK: ALL SOLID"
+    return isToggle(k) ? "CLICK: SWITCH" : ""
+  }
+
+  Timer { id: saveSoon; interval: 500; repeat: false; onTriggered: root.persist() }
+
+  function stepKey(k, d) {
+    if (!keyReady(k)) return
+    var n = paletteNames()
+    switch (k) {
+    case "color":
+      var at = n.indexOf(dots.colorName)
+      var name = n[(at + d + n.length) % n.length]
+      send(dotsId, "setColor", name)
+      var c = Object.assign({}, dots); c.colorName = name; dots = c
+      break
+    case "work": setDotsOption("workspaceColors", "setWorkspaceColors", d > 0); break
+    case "space":
+      var order = ["fine", "normal", "wide"]
+      setDensity(order[clamp(order.indexOf(dots.density) + d, 0, 2)]); break
+    case "bright": setDots("brightness", clamp(round2(dots.brightness + d * 0.05), 0.2, 1)); saveSoon.restart(); break
+    case "glow": setDots("glowStrength", clamp(round2(dots.glowStrength + d * 0.05), 0, 1)); saveSoon.restart(); break
+    case "cursor": setDotsOption("cursor", "setCursor", d > 0); break
+    case "ptr": stepCursorColor(d); break
+    case "ping": setDotsOption("ping", "setPing", d > 0); break
+    case "border":
+      var modes = ["normal", "dots", "none"]
+      setBorderMode(modes[clamp(modes.indexOf(borderMode) + d, 0, 2)]); break
+    case "opac":
+      if (!video) setLevel(clamp(fade.level + d * 5, 15, 100)); break
+    case "newwin": allWindows(d > 0); break
+    }
+  }
+  // NEW WIN on: every open window and every new one takes the current level; off: solid.
+  function allWindows(on) {
+    if (!fade) return
+    var c = Object.assign({}, fade)
+    if (on && !video && fade.level < 100) { send(fadeId, "all", fade.level); c.defaultLevel = fade.level }
+    else { send(fadeId, "clear"); c.defaultLevel = 0; c.level = 100 }
+    fade = c
+  }
+  function pressKey(k) {
+    if (!keyReady(k)) return
+    if (k === "solid") allWindows(false)
+    else if (isToggle(k)) stepKey(k, lit(k) ? -1 : 1)
+  }
+
+  property real wheelCarry: 0
+  function wheelStep(deltaY) {
+    wheelCarry += deltaY
+    while (Math.abs(wheelCarry) >= 60) {   // a wheel notch is 120; a swipe adds up
+      var d = wheelCarry > 0 ? 1 : -1
+      stepKey(selected, d)
+      wheelCarry -= d * 60
+    }
+  }
+
+  readonly property color bodyColor: "#17171a"
+  readonly property color keyColor: "#222226"
+  readonly property color keyHover: "#2a2a30"
+  readonly property color edgeLight: "#34343b"
+  readonly property color edgeDark: "#0c0c0e"
 
   PopupCard {
     id: popup
@@ -343,596 +498,425 @@ BarWidget {
     owner: root
     open: root.popupOpen
     Aurora { anchors.fill: parent; z: -1; running: root.popupOpen }
-    contentWidth: popup.fittedContentWidth(Style.space(258))
-    contentHeight: popup.fittedContentHeight(column.implicitHeight)
+    contentWidth: popup.fittedContentWidth(Style.space(284))
+    contentHeight: popup.fittedContentHeight(board.implicitHeight)
 
-    Column {
-      id: column
+    // The rack: ears on both sides, the unit between them.
+    Item {
+      id: board
       width: parent.width
-      spacing: Style.space(7)
+      implicitHeight: unit.implicitHeight
 
-      // ---------------------------------------------------------------- head
-      Item {
-        width: parent.width
-        implicitHeight: headTitle.implicitHeight
-        Text {
-          id: headTitle
-          textFormat: Text.PlainText
-          text: "OMADOTS"
-          color: root.ink
-          font.family: root.face
-          font.pixelSize: Style.font.caption
-          font.bold: true
-          font.letterSpacing: 2.5
-        }
-        Text {
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          width: parent.width - headTitle.width - Style.space(10)
-          horizontalAlignment: Text.AlignRight
-          textFormat: Text.PlainText
-          text: ((root.dotsReady ? root.dots.colorName.replace(/-/g, " ") : "")
-                 + (root.dotsReady && root.fadeReady ? " · " : "")
-                 + (root.fadeReady ? (root.video ? "video" : (root.fade.opaque ? "solid" : root.fade.level + "%")) : "")).toUpperCase()
-          color: root.accent
-          font.family: root.face
-          font.pixelSize: Style.font.caption - 1
-          font.letterSpacing: 1
-          elide: Text.ElideLeft
+      Repeater {
+        model: [0, 1]
+        Rectangle {
+          required property int modelData
+          x: modelData === 0 ? 0 : parent.width - width
+          width: Style.space(9); height: parent.height
+          color: "#1d1d21"
+          border.width: 1; border.color: "#000"
+          Repeater {
+            model: [Style.space(22), unit.implicitHeight - Style.space(34)]
+            Rectangle {
+              required property real modelData
+              x: Style.space(2); y: modelData
+              width: Style.space(5); height: Style.space(10)
+              radius: root.roundDots ? width / 2 : 0
+              color: "#050506"
+              border.width: 1; border.color: "#32323a"
+            }
+          }
         }
       }
-      GlowLine {}
 
-      // ---------------------------------------------------------------- dots
-      SectionHead { title: "DOTS"; index: "01" }
-      Caption { text: root.dots ? "SWITCH TO DOT MATRICE TO USE DOTS" : "DOT MATRICE PLUGIN NOT FOUND"; visible: !root.dotsReady }
+      Rectangle {
+        id: unit
+        x: Style.space(12); width: parent.width - Style.space(24)
+        implicitHeight: unitColumn.implicitHeight + Style.space(20)
+        color: root.bodyColor
+        border.width: 1; border.color: "#000"
 
-      Column {
-        visible: root.dotsReady
-        width: parent.width
-        spacing: Style.space(7)
-
-        // Colors as tiny 3x3 dot clusters, a piece of the wallpaper in each
-        // color. The selected one is fully lit and underlined; the rest sit
-        // dim. Hovering one lights it and previews it on the live wallpaper.
-        Row {
-          id: swatchRow
-          readonly property var names: root.dots && root.dots.palette ? Object.keys(root.dots.palette) : []
-          readonly property real cell: names.length ? Math.floor(parent.width / names.length) : 0
-          anchors.horizontalCenter: parent.horizontalCenter
-          Repeater {
-            model: swatchRow.names
-            Item {
-              id: swatch
-              required property string modelData
-              readonly property bool current: root.dots && root.dots.colorName === modelData
-              readonly property bool hovered: swatchMouse.containsMouse
-              readonly property color tone: root.dots ? root.dots.palette[modelData] : "white"
-              readonly property real dot: Math.max(2, Math.floor((swatchRow.cell - 6) / 4.2))
-              width: swatchRow.cell
-              height: dot * 3 + 4 + 5
-              Grid {
-                id: cluster
-                columns: 3
-                spacing: Math.max(1, Math.round(swatch.dot * 0.55))
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.top: parent.top
-                opacity: swatch.current ? 1 : (swatch.hovered ? 0.85 : 0.4)
-                Repeater {
-                  model: 9
-                  Rectangle {
-                    width: swatch.dot; height: width; radius: width / 2
-                    color: swatch.tone
-                  }
-                }
-              }
-              Rectangle {   // underline under the selected color
-                visible: swatch.current
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.top: cluster.bottom
-                anchors.topMargin: 4
-                width: cluster.width
-                height: 2
-                radius: 1
-                color: swatch.tone
-              }
-              MouseArea {
-                id: swatchMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: if (root.dots) {
-                  root.send(root.dotsId, "setColor", swatch.modelData)
-                  var c = Object.assign({}, root.dots); c.colorName = swatch.modelData; root.dots = c
-                }
-                onEntered: { colorName.hovered = swatch.modelData; root.previewColor(swatch.modelData) }
-                onExited: if (colorName.hovered === swatch.modelData) { colorName.hovered = ""; root.previewColor("") }
-              }
-            }
-          }
+        WheelHandler {
+          acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+          onWheel: function(event) { root.wheelStep(event.angleDelta.y) }
         }
 
-        Caption { id: colorName; property string hovered: ""; text: (hovered || (root.dots ? root.dots.colorName : "")).replace(/-/g, " ").toUpperCase(); color: root.accent }
+        Column {
+          id: unitColumn
+          x: Style.space(10); y: Style.space(10)
+          width: parent.width - Style.space(20)
+          spacing: Style.space(7)
 
-        Caption { text: "DOT SPACING"; color: root.dim; topPadding: Style.space(2) }
-        Segmented {
-          options: ["fine", "normal", "wide"]
-          current: root.dots ? root.dots.density : "normal"
-          onPicked: function(name) { root.setDensity(name) }
-        }
-
-        // A briefcase icon (color per workspace) and the cursor switch; each lights up when on, so no ON/OFF text.
-        Row {
-          width: parent.width
-          spacing: Style.space(4)
-
-          // Color per workspace: a simple briefcase outline, lit when on.
-          Rectangle {
-            id: workChip
-            width: Style.space(40)
-            implicitHeight: Style.space(34)
-            radius: Style.space(3)
-            readonly property bool lit: root.dots && root.dots.workspaceColors === true
-            readonly property color line: lit ? root.accent : root.ink
-            color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
-              : (workMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent")
-            border.width: 1
-            border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
-            Item {
-              anchors.centerIn: parent
-              width: Style.space(20); height: Style.space(16)
-              Rectangle {   // handle, its lower edge sits on the body's top edge
-                x: Style.space(6); y: 0
-                width: Style.space(8); height: Style.space(5)
-                radius: Style.space(2); color: "transparent"
-                border.width: 1.5; border.color: workChip.line
-              }
-              Rectangle {   // body
-                y: Style.space(4)
-                width: parent.width; height: Style.space(12)
-                radius: Style.space(2); color: "transparent"
-                border.width: 1.5; border.color: workChip.line
-              }
-              Rectangle {   // seam
-                x: 0; y: Style.space(9)
-                width: parent.width; height: 1.5
-                color: workChip.line
-              }
+          // ---- brand and dot style
+          Item {
+            width: parent.width; height: Style.space(14)
+            Text {
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: "omadots"
+              color: root.ink
+              font.family: root.face; font.pixelSize: Style.font.caption - 2; font.letterSpacing: 2
             }
-            MouseArea {
-              id: workMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: if (root.dots) root.setDotsOption("workspaceColors", "setWorkspaceColors", !root.dots.workspaceColors)
-            }
-          }
-
-          // The dot pointer, drawn at its real size: the same block and crosshair
-          // that bin/dot-cursor.py makes for a 32 px pointer.
-          Rectangle {
-            id: cursorChip
-            width: parent.width - Style.space(40) - Style.space(34) - Style.space(40) - Style.space(12)
-            implicitHeight: Style.space(34)
-            radius: Style.space(3)
-            readonly property bool lit: root.dots && root.dots.cursor === true
-            color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
-              : (cursorMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent")
-            border.width: 1
-            border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
             Row {
-              anchors.centerIn: parent
-              spacing: Style.space(10)
-              Item {
-                width: Style.space(32); height: Style.space(32)
-                anchors.verticalCenter: parent.verticalCenter
-                Repeater {
-                  model: root.cursorSprite
-                  Rectangle {
-                    required property var modelData
-                    x: modelData.x - modelData.r; y: modelData.y - modelData.r
-                    width: modelData.r * 2; height: width; radius: modelData.r
-                    color: cursorChip.lit ? root.accent : root.ink
-                    opacity: modelData.o
-                  }
-                }
-              }
+              anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(4)
               Text {
                 anchors.verticalCenter: parent.verticalCenter
-                textFormat: Text.PlainText
-                text: "CURSOR"
-                color: cursorChip.lit ? root.accent : root.ink
-                font.family: root.face
-                font.pixelSize: Style.font.caption - 1
-                font.letterSpacing: 1
-                font.bold: cursorChip.lit
+                textFormat: Text.PlainText; text: "DOT"; color: root.dim
+                font.family: root.face; font.pixelSize: Style.font.caption - 3; font.letterSpacing: 1
               }
-            }
-            MouseArea {
-              id: cursorMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: if (root.dots) root.setDotsOption("cursor", "setCursor", !cursorChip.lit)
-            }
-          }
-
-          // The pointer's color. A ring of dots means "match my dots"; a filled
-          // 3x3 cluster is a color picked for the pointer. Click: next color,
-          // right-click: previous.
-          Rectangle {
-            id: curColorChip
-            width: Style.space(34)
-            implicitHeight: Style.space(34)
-            radius: Style.space(3)
-            readonly property bool matching: !root.dots || root.dots.cursorColor === ""
-            readonly property color tone: matching ? root.accent : root.dots.palette[root.dots.cursorColor]
-            color: curColorMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent"
-            border.width: 1
-            border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
-            Grid {
-              anchors.centerIn: parent
-              columns: 3
-              spacing: Style.space(3)
               Repeater {
-                model: 9
+                model: [false, true]
                 Rectangle {
-                  width: Style.space(5); height: width; radius: width / 2
-                  color: curColorChip.tone
-                  opacity: curColorChip.matching && index === 4 ? 0 : (curColorChip.matching ? 0.75 : 1)
+                  required property bool modelData
+                  width: Style.space(14); height: width
+                  color: root.keyColor
+                  border.width: 1; border.color: root.roundDots === modelData ? root.accent : "#000"
+                  Rectangle {
+                    anchors.centerIn: parent
+                    width: Style.space(6); height: width
+                    radius: modelData ? width / 2 : 0
+                    color: root.roundDots === modelData ? root.accent : root.dim
+                  }
+                  MouseArea {
+                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                    onClicked: { root.roundDots = modelData; root.persist() }
+                  }
                 }
-              }
-            }
-            MouseArea {
-              id: curColorMouse
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              acceptedButtons: Qt.LeftButton | Qt.RightButton
-              onClicked: function(mouse) { root.stepCursorColor(mouse.button === Qt.RightButton ? -1 : 1) }
-              // Scroll up for the next color, down for the previous (a wheel notch or a
-              // trackpad swipe; swipes arrive in small pieces, so they add up to a step).
-              property real carry: 0
-              onWheel: function(wheel) {
-                carry += wheel.angleDelta.y
-                while (Math.abs(carry) >= 120) {
-                  root.stepCursorColor(carry > 0 ? 1 : -1)
-                  carry -= carry > 0 ? 120 : -120
-                }
-                wheel.accepted = true
               }
             }
           }
 
-          // Ping: a resting pointer twinkles again every 7 seconds. Lit when on.
+          // ---- the screen
           Rectangle {
-            id: pingChip
-            width: Style.space(40)
-            implicitHeight: Style.space(34)
-            radius: Style.space(3)
-            readonly property bool lit: root.dots && root.dots.ping !== false
-            color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
-              : (pingMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent")
-            border.width: 1
-            border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
-            Text {
-              anchors.centerIn: parent
-              text: "7s"
-              color: pingChip.lit ? root.accent : root.ink
-              opacity: pingChip.lit ? 1 : 0.6
-              font.family: root.face
-              font.pixelSize: Style.font.caption - 1
-              font.bold: pingChip.lit
-              font.letterSpacing: 1
+            id: bezel
+            width: parent.width; height: Style.space(112)
+            color: "#0b0b0d"
+            border.width: 1; border.color: "#26262c"
+            Rectangle {
+              id: lcd
+              anchors.fill: parent; anchors.margins: Style.space(5)
+              color: "#060807"
+              clip: true
+
+              Item {
+                anchors.fill: parent; anchors.margins: Style.space(7)
+                Text {   // name, and which key of twelve
+                  textFormat: Text.PlainText
+                  text: root.names[root.selected]
+                  color: root.accent; opacity: 0.8
+                  font.family: root.face; font.pixelSize: Style.font.caption - 2; font.letterSpacing: 1.2
+                }
+                Text {
+                  anchors.right: parent.right
+                  textFormat: Text.PlainText
+                  text: {
+                    var at = 0
+                    for (var i = 0; i < root.keyDefs.length; i++) if (root.keyDefs[i].k === root.selected) at = i + 1
+                    return (at < 10 ? "0" : "") + at + "/12"
+                  }
+                  color: root.accent; opacity: 0.8
+                  font.family: root.face; font.pixelSize: Style.font.caption - 2
+                }
+                Text {   // the value, big
+                  y: Style.space(14)
+                  width: parent.width
+                  textFormat: Text.PlainText
+                  text: root.bigText(root.selected)
+                  color: root.accent
+                  font.family: root.face; font.pixelSize: Style.space(20); font.bold: true
+                  elide: Text.ElideRight
+                }
+
+                // Dials read as a rising bar of vertical columns.
+                Row {
+                  id: columns
+                  visible: ["bright", "glow", "opac"].indexOf(root.selected) >= 0 && root.keyReady(root.selected)
+                  anchors.bottom: hint.top; anchors.bottomMargin: Style.space(4)
+                  width: parent.width; height: Style.space(30)
+                  spacing: Style.space(2)
+                  Repeater {
+                    model: 16
+                    Item {
+                      required property int index
+                      width: (columns.width - Style.space(2) * 15) / 16; height: columns.height
+                      readonly property bool on: index < Math.round(root.level(root.selected) * 16)
+                      Rectangle {
+                        anchors.bottom: parent.bottom; width: parent.width
+                        height: parent.height * (0.2 + index * 0.05)
+                        radius: root.roundDots ? width / 2 : 0
+                        color: root.accent; opacity: parent.on ? 1 : 0.14
+                      }
+                    }
+                  }
+                }
+                // Colors: a strip of chips, click one to pick it.
+                Row {
+                  id: chips
+                  visible: (root.selected === "color" || root.selected === "ptr") && root.keyReady(root.selected)
+                  anchors.bottom: hint.top; anchors.bottomMargin: Style.space(8)
+                  width: parent.width; spacing: Style.space(2)
+                  Repeater {
+                    model: root.paletteNames()
+                    Rectangle {
+                      id: chip
+                      required property string modelData
+                      readonly property bool current: root.selected === "color"
+                        ? (root.dots && root.dots.colorName === modelData)
+                        : (root.dots && root.dots.cursorColor === modelData)
+                      width: (chips.width - Style.space(2) * (root.paletteNames().length - 1)) / root.paletteNames().length
+                      height: Style.space(10)
+                      radius: root.roundDots ? width / 2 : 0
+                      color: root.dots ? root.dots.palette[modelData] : "white"
+                      opacity: current ? 1 : 0.55
+                      border.width: current ? 1 : 0; border.color: "white"
+                      MouseArea {
+                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: if (root.selected === "color") {
+                          root.send(root.dotsId, "setColor", chip.modelData)
+                          var c = Object.assign({}, root.dots); c.colorName = chip.modelData; root.dots = c
+                        } else root.setCursorColor(chip.modelData)
+                        onEntered: if (root.selected === "color") root.previewColor(chip.modelData)
+                        onExited: root.previewColor("")
+                      }
+                    }
+                  }
+                }
+                // Options: the active one filled.
+                Row {
+                  id: opts
+                  visible: root.keyReady(root.selected) && (root.selected === "space" || root.selected === "border" || root.isToggle(root.selected))
+                  anchors.bottom: hint.top; anchors.bottomMargin: Style.space(5)
+                  width: parent.width; spacing: Style.space(4)
+                  readonly property var labels: root.selected === "space" ? ["FINE", "NORMAL", "WIDE"]
+                    : (root.selected === "border" ? ["NORMAL", "DOTS", "NONE"] : ["OFF", "ON"])
+                  readonly property int at: root.selected === "space" ? ["fine", "normal", "wide"].indexOf(root.dots ? root.dots.density : "")
+                    : (root.selected === "border" ? ["normal", "dots", "none"].indexOf(root.borderMode) : (root.lit(root.selected) ? 1 : 0))
+                  Repeater {
+                    model: opts.labels
+                    Rectangle {
+                      required property string modelData
+                      required property int index
+                      width: (opts.width - Style.space(4) * (opts.labels.length - 1)) / opts.labels.length
+                      height: Style.space(16)
+                      color: opts.at === index ? root.accent : "transparent"
+                      border.width: 1; border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.4)
+                      Text {
+                        anchors.centerIn: parent
+                        textFormat: Text.PlainText; text: modelData
+                        color: opts.at === index ? "#000" : root.accent
+                        opacity: opts.at === index ? 1 : 0.6
+                        font.family: root.face; font.pixelSize: Style.font.caption - 2; font.bold: opts.at === index
+                      }
+                    }
+                  }
+                }
+
+                Item {
+                  id: hint
+                  anchors.bottom: parent.bottom; width: parent.width; height: Style.space(8)
+                  Text {
+                    textFormat: Text.PlainText; text: "SCROLL ▲▼"
+                    color: root.accent; opacity: 0.55
+                    font.family: root.face; font.pixelSize: Style.font.caption - 3
+                  }
+                  Text {
+                    anchors.right: parent.right
+                    textFormat: Text.PlainText; text: root.hintText(root.selected)
+                    color: root.accent; opacity: 0.55
+                    font.family: root.face; font.pixelSize: Style.font.caption - 3
+                  }
+                }
+              }
+
+              // Vertical scan lines, and a fade that darkens the top and bottom.
+              Canvas {
+                anchors.fill: parent
+                onPaint: {
+                  var ctx = getContext("2d")
+                  ctx.clearRect(0, 0, width, height)
+                  ctx.fillStyle = "rgba(0,0,0,0.38)"
+                  for (var x = 0; x < width; x += 2) ctx.fillRect(x, 0, 1, height)
+                }
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+              }
+              Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                  orientation: Gradient.Vertical
+                  GradientStop { position: 0.0;  color: Qt.rgba(0, 0, 0, 0.55) }
+                  GradientStop { position: 0.22; color: "transparent" }
+                  GradientStop { position: 0.7;  color: "transparent" }
+                  GradientStop { position: 1.0;  color: Qt.rgba(0, 0, 0, 0.6) }
+                }
+              }
             }
-            MouseArea {
-              id: pingMouse
+          }
+
+          // ---- ruler: where the selected value sits
+          Item {
+            width: parent.width; height: Style.space(12)
+            Canvas {
               anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: if (root.dots) root.setDotsOption("ping", "setPing", !pingChip.lit)
+              onPaint: {
+                var ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                ctx.fillStyle = "rgba(160,160,170,0.55)"
+                for (var i = 0; i <= 20; i++) ctx.fillRect(Math.round(i * (width - 1) / 20), 0, 1, i % 5 === 0 ? 7 : 4)
+              }
+              onWidthChanged: requestPaint()
+            }
+            Rectangle {
+              x: (parent.width - width) * (root.isToggle(root.selected) ? (root.lit(root.selected) ? 1 : 0) : root.level(root.selected))
+              y: -Style.space(1); width: Style.space(3); height: Style.space(10)
+              color: root.accent
+              Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
             }
           }
-        }
 
-        // Window borders: Hyprland's own, the dot border, or none at all.
-        Segmented {
-          options: ["normal", "dots", "none"]
-          current: root.borderMode
-          onPicked: function(name) { root.setBorderMode(name) }
-        }
-
-        SliderRow {
-          label: "BRIGHT"
-          valueText: Math.round(brightSlider.liveValue) + "%"
-          LookSlider {
-            id: brightSlider
-            anchors.fill: parent
-            color: root.accent
-            minimum: 20; maximum: 100; step: 5
-            value: root.dots ? Math.round(root.dots.brightness * 100) : 100
-            onMoved: function(v) { root.setDots("brightness", v / 100) }
-            onReleased: function(v) { root.setDots("brightness", v / 100); root.persist() }
-            onRightClicked: { root.setDots("brightness", 1); root.persist() }
+          // ---- keys, in three channels
+          Column {
+            width: parent.width
+            spacing: Style.space(6)
+            Repeater {
+              model: [0, 4, 8]
+              Column {
+                id: channel
+                required property int modelData
+                width: parent.width
+                spacing: Style.space(4)
+                Rectangle {   // label tape
+                  width: tapeText.implicitWidth + Style.space(10); height: Style.space(11)
+                  color: "#0c0c0e"; border.width: 1; border.color: "#3a3a42"
+                  Text {
+                    id: tapeText
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: root.keyDefs[channel.modelData].g
+                    color: "#d6d6dc"
+                    font.family: root.face; font.pixelSize: Style.font.caption - 3; font.letterSpacing: 1.2
+                  }
+                }
+                Row {
+                  spacing: Style.space(5)
+                  Repeater {
+                    model: 4
+                    Rectangle {
+                      id: key
+                      required property int index
+                      readonly property var def: root.keyDefs[channel.modelData + index]
+                      readonly property bool chosen: root.selected === def.k
+                      readonly property bool ready: root.keyReady(def.k)
+                      readonly property bool on: root.lit(def.k)
+                      width: (unitColumn.width - Style.space(5) * 3) / 4; height: Style.space(48)
+                      color: keyMouse.containsMouse || chosen ? root.keyHover : root.keyColor
+                      border.width: chosen ? 2 : 1; border.color: chosen ? root.accent : "#000"
+                      opacity: ready ? 1 : 0.4
+                      Item {   // a dial's level, or a switch's lamp
+                        anchors.left: parent.left; anchors.top: parent.top; anchors.margins: Style.space(4)
+                        Rectangle {
+                          visible: root.isToggle(key.def.k) || key.def.k === "solid"
+                          x: parent.parent.width - Style.space(12)
+                          width: Style.space(4); height: width
+                          radius: root.roundDots ? width / 2 : 0
+                          color: key.on ? root.accent : "#000"
+                        }
+                        Column {
+                          visible: !root.isToggle(key.def.k) && key.def.k !== "solid"
+                          spacing: 1
+                          Repeater {
+                            model: 5
+                            Rectangle {
+                              required property int index
+                              width: Style.space(3); height: Style.space(2)
+                              radius: root.roundDots ? height / 2 : 0
+                              color: (4 - index) < Math.round(root.level(key.def.k) * 5) ? root.accent : "#000"
+                            }
+                          }
+                        }
+                      }
+                      Grid {
+                        anchors.horizontalCenter: parent.horizontalCenter; y: Style.space(8)
+                        columns: 7
+                        Repeater {
+                          model: 49
+                          Rectangle {
+                            required property int index
+                            width: Style.space(3); height: width
+                            readonly property bool pixel: root.bits(key.def.k).charAt(index) === "1"
+                            radius: root.roundDots ? width / 2 : 0
+                            scale: 0.86
+                            color: pixel ? (key.chosen || key.on ? root.accent : root.ink) : "transparent"
+                          }
+                        }
+                      }
+                      Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: Style.space(3)
+                        textFormat: Text.PlainText; text: key.def.n
+                        color: key.chosen ? root.ink : root.dim
+                        font.family: root.face; font.pixelSize: Style.font.caption - 3
+                      }
+                      MouseArea {
+                        id: keyMouse
+                        anchors.fill: parent; hoverEnabled: true
+                        cursorShape: root.isToggle(key.def.k) || key.def.k === "solid" ? Qt.PointingHandCursor : Qt.SizeVerCursor
+                        onEntered: { root.selected = key.def.k; root.wheelCarry = 0 }
+                        onClicked: { root.selected = key.def.k; root.pressKey(key.def.k) }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
-        }
-        SliderRow {
-          label: "GLOW"
-          valueText: Math.round(glowSlider.liveValue) === 0 ? "OFF" : Math.round(glowSlider.liveValue) + "%"
-          LookSlider {
-            id: glowSlider
-            anchors.fill: parent
-            color: root.accent
-            minimum: 0; maximum: 100; step: 5
-            value: root.dots ? Math.round(root.dots.glowStrength * 100) : 50
-            onMoved: function(v) { root.setDots("glowStrength", v / 100) }
-            onReleased: function(v) { root.setDots("glowStrength", v / 100); root.persist() }
-            onRightClicked: { root.setDots("glowStrength", 0.5); root.persist() }
+
+          // ---- vents, lamps, plate
+          Row {
+            width: parent.width; spacing: Style.space(3); height: Style.space(8)
+            Repeater {
+              model: 12
+              Rectangle { width: (parent.width - Style.space(3) * 11) / 12; height: parent.height; color: "#050506" }
+            }
+          }
+          Row {
+            spacing: Style.space(10)
+            Repeater {
+              model: [["PWR", "#4ae27a"], ["RDY", "#4ae27a"], ["BUSY", ""], ["ERR", "#0a2a14"]]
+              Row {
+                required property var modelData
+                spacing: Style.space(3)
+                Rectangle {
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Style.space(5); height: width
+                  radius: root.roundDots ? width / 2 : 0
+                  color: modelData[1] === "" ? root.accent : modelData[1]
+                }
+                Text {
+                  textFormat: Text.PlainText; text: modelData[0]; color: root.dim
+                  font.family: root.face; font.pixelSize: Style.font.caption - 3
+                }
+              }
+            }
+          }
+          Item {
+            width: parent.width; height: Style.space(10)
+            Text { textFormat: Text.PlainText; text: "MODEL DM-1"; color: root.dim; font.family: root.face; font.pixelSize: Style.font.caption - 3 }
+            Text { anchors.right: parent.right; textFormat: Text.PlainText; text: "CAL OK"; color: root.dim; font.family: root.face; font.pixelSize: Style.font.caption - 3 }
+          }
+          Rectangle {   // hazard stripe in the dot color
+            width: parent.width; height: Style.space(4); color: "#0c0c0e"; clip: true
+            Row {
+              spacing: Style.space(4)
+              Repeater {
+                model: 40
+                Rectangle { width: Style.space(4); height: Style.space(4); color: root.accent; opacity: index % 2 === 0 ? 0.75 : 0 }
+              }
+            }
           }
         }
       }
-
-      GlowLine {}
-
-      // ------------------------------------------------------------- windows
-      SectionHead { title: "WINDOW"; index: "02" }
-      Caption { text: root.fade ? "FOCUS A WINDOW" : "OMAFADE PLUGIN NOT FOUND"; visible: !root.fadeReady }
-
-      Column {
-        visible: root.fadeReady
-        width: parent.width
-        spacing: Style.space(7)
-
-        SliderRow {
-          label: "OPACITY"
-          valueText: root.video ? "VIDEO" : (root.fade && root.fade.opaque ? "SOLID"
-            : Math.round(opacitySlider.dragging ? opacitySlider.liveValue : (root.fade ? root.fade.level : 100)) + "%")
-          LookSlider {
-            id: opacitySlider
-            anchors.fill: parent
-            color: root.ink
-            minimum: 15; maximum: 100; step: 1
-            value: root.fade ? root.fade.level : 100
-            enabled: !root.video
-            opacity: root.video || (root.fade && root.fade.opaque) ? 0.4 : 1
-            onMoved: function(v) { root.setLevel(v) }
-            onReleased: function(v) { root.setLevel(v) }
-            onRightClicked: root.send(root.fadeId, "reset")
-          }
-        }
-
-        Row {
-          width: parent.width
-          spacing: Style.space(4)
-          Repeater {
-            model: [100, 80, 70, 60, 40]
-            Chip {
-              required property int modelData
-              width: (parent.width - Style.space(4) * 4) / 5
-              text: String(modelData)
-              enabled: !root.video
-              lit: root.fade && !root.fade.opaque && root.fade.level === modelData
-              onClicked: root.setLevel(modelData)
-            }
-          }
-        }
-
-        // What a window that opens next will get: set by ALL, cleared by ALL SOLID.
-        Caption {
-          text: root.fade && root.fade.defaultLevel > 0
-            ? "NEW WINDOWS OPEN AT " + root.fade.defaultLevel + "%"
-            : "NEW WINDOWS OPEN SOLID  ·  ALL SETS THEM TOO"
-          color: root.fade && root.fade.defaultLevel > 0 ? root.accent : root.dim
-        }
-        Row {
-          width: parent.width
-          spacing: Style.space(4)
-          Chip {
-            width: (parent.width - Style.space(4)) / 2
-            // Applies to every open window and to windows opened afterwards.
-            text: "ALL " + (root.fade ? root.fade.level : 100)
-            lit: root.fade && root.fade.defaultLevel > 0 && root.fade.defaultLevel === root.fade.level
-            onClicked: if (root.fade) {
-              root.send(root.fadeId, "all", root.fade.level)
-              var c = Object.assign({}, root.fade); c.defaultLevel = c.level >= 100 ? 0 : c.level; root.fade = c
-            }
-          }
-          Chip {
-            width: (parent.width - Style.space(4)) / 2
-            text: "ALL SOLID"
-            onClicked: {
-              root.send(root.fadeId, "clear")
-              if (root.fade) { var c = Object.assign({}, root.fade); c.defaultLevel = 0; c.level = 100; root.fade = c }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  // ------------------------------------------------------------- components
-  // HUD-style section head: spaced caps, a faint index on the right.
-  component SectionHead: Item {
-    property string title: ""
-    property string index: ""
-    width: parent ? parent.width : 0
-    implicitHeight: headLabel.implicitHeight
-    Text {
-      id: headLabel
-      textFormat: Text.PlainText
-      text: parent.title
-      color: root.dim
-      font.family: root.face
-      font.pixelSize: Style.font.caption - 2
-      font.letterSpacing: 2.5
-    }
-    Text {
-      anchors.right: parent.right
-      anchors.verticalCenter: headLabel.verticalCenter
-      textFormat: Text.PlainText
-      text: parent.index
-      color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.55)
-      font.family: root.face
-      font.pixelSize: Style.font.caption - 2
-      font.letterSpacing: 1.5
-    }
-  }
-
-  // One joined control with a lit segment.
-  component Segmented: Rectangle {
-    id: seg
-    property var options: []
-    property string current: ""
-    signal picked(string name)
-    width: parent ? parent.width : 0
-    implicitHeight: Style.space(20)
-    radius: Style.space(3)
-    color: "transparent"
-    border.width: 1
-    border.color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
-    Row {
-      anchors.fill: parent
-      anchors.margins: 1
-      Repeater {
-        model: seg.options
-        Rectangle {
-          id: part
-          required property string modelData
-          required property int index
-          readonly property bool lit: seg.current === modelData
-          width: (seg.width - 2) / seg.options.length
-          height: parent.height
-          radius: Style.space(2)
-          color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.16)
-            : (partMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent")
-          border.width: lit ? 1 : 0
-          border.color: root.accent
-          Rectangle {   // hairline divider between unlit neighbors
-            visible: part.index > 0 && !part.lit && seg.current !== seg.options[part.index - 1]
-            width: 1; height: parent.height * 0.5
-            anchors.verticalCenter: parent.verticalCenter
-            color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.18)
-          }
-          Text {
-            anchors.centerIn: parent
-            textFormat: Text.PlainText
-            text: part.modelData.toUpperCase()
-            color: part.lit ? root.accent : root.ink
-            font.family: root.face
-            font.pixelSize: Style.font.caption - 1
-            font.letterSpacing: 1
-            font.bold: part.lit
-          }
-          MouseArea {
-            id: partMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: seg.picked(part.modelData)
-          }
-        }
-      }
-    }
-  }
-
-  component Caption: Text {
-    width: parent ? parent.width : 0
-    textFormat: Text.PlainText
-    color: root.dim
-    font.family: root.face
-    font.pixelSize: Style.font.caption - 1
-    font.letterSpacing: 1.5
-    elide: Text.ElideRight
-  }
-
-  // A hairline that fades out at both ends, in the dot color.
-  component GlowLine: Rectangle {
-    width: parent ? parent.width : 0
-    height: 1
-    gradient: Gradient {
-      orientation: Gradient.Horizontal
-      GradientStop { position: 0.0; color: "transparent" }
-      GradientStop { position: 0.5; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.55) }
-      GradientStop { position: 1.0; color: "transparent" }
-    }
-  }
-
-  // label | slider | value, on one line.
-  component SliderRow: Item {
-    id: sliderRow
-    property string label: ""
-    property string valueText: ""
-    default property alias content: slot.data
-    width: parent ? parent.width : 0
-    implicitHeight: Style.space(18)
-    Text {
-      id: rowLabel
-      width: root.labelWidth
-      anchors.verticalCenter: parent.verticalCenter
-      textFormat: Text.PlainText
-      text: sliderRow.label
-      color: root.ink
-      font.family: root.face
-      font.pixelSize: Style.font.caption - 1
-      font.letterSpacing: 1.2
-      elide: Text.ElideRight
-    }
-    Item {
-      id: slot
-      anchors.left: rowLabel.right
-      anchors.right: rowValue.left
-      anchors.leftMargin: Style.space(6)
-      anchors.rightMargin: Style.space(6)
-      height: parent.height
-    }
-    Text {
-      id: rowValue
-      width: root.valueWidth
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      horizontalAlignment: Text.AlignRight
-      textFormat: Text.PlainText
-      text: sliderRow.valueText
-      color: root.accent
-      font.family: root.face
-      font.pixelSize: Style.font.caption - 1
-      font.bold: true
-    }
-  }
-
-  // A small outlined chip: lit outline and text when on, glow on hover.
-  component Chip: Rectangle {
-    id: chip
-    property string text: ""
-    property bool lit: false
-    signal clicked()
-    implicitHeight: Style.space(20)
-    radius: Style.space(3)
-    color: chip.lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
-      : (chipMouse.containsMouse && chip.enabled ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.08) : "transparent")
-    border.width: 1
-    border.color: chip.lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, chipMouse.containsMouse ? 0.45 : 0.22)
-    opacity: chip.enabled ? 1 : 0.35
-    Text {
-      anchors.centerIn: parent
-      width: parent.width - Style.space(6)
-      horizontalAlignment: Text.AlignHCenter
-      textFormat: Text.PlainText
-      text: chip.text
-      color: chip.lit ? root.accent : root.ink
-      font.family: root.face
-      font.pixelSize: Style.font.caption - 1
-      font.letterSpacing: 1
-      font.bold: chip.lit
-      elide: Text.ElideRight
-    }
-    MouseArea {
-      id: chipMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      enabled: chip.enabled
-      cursorShape: Qt.PointingHandCursor
-      onClicked: chip.clicked()
     }
   }
 }
