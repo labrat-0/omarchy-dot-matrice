@@ -345,7 +345,7 @@ BarWidget {
     persist()
   }
 
-  readonly property real wantedWidth: Style.space(270)   // the panel's width; the grid scales to whatever the popup really gives
+  readonly property real wantedWidth: Style.space(375)   // the panel's width; the grid scales to whatever the popup really gives
   readonly property int cols: 206
   readonly property int gridRows: 166
 
@@ -520,6 +520,29 @@ BarWidget {
     contentWidth: popup.fittedContentWidth(root.wantedWidth)
     contentHeight: popup.fittedContentHeight(board.height)
 
+    // The unlit dots are painted once on their own layer; the lit ones are redrawn on top.
+    Canvas {
+      id: unlit
+      width: board.width; height: board.height
+      readonly property bool round: root.roundDots
+      onRoundChanged: requestPaint()
+      onWidthChanged: requestPaint()
+      onPaint: {
+        var ctx = getContext("2d"), P = board.cell
+        ctx.reset()
+        ctx.fillStyle = "#0b0b0d"; ctx.fillRect(0, 0, width, height)
+        ctx.fillStyle = Qt.rgba(0.54, 0.54, 0.57, 0.14)
+        ctx.beginPath()
+        var rad = P * 0.45, half = P * 0.4
+        for (var y = 0; y < root.gridRows; y++) for (var x = 0; x < root.cols; x++) {
+          var cx = (x + 0.5) * P, cy = (y + 0.5) * P
+          if (root.roundDots) { ctx.moveTo(cx + rad, cy); ctx.arc(cx, cy, rad, 0, 6.2832) }
+          else ctx.rect(cx - half, cy - half, half * 2, half * 2)
+        }
+        ctx.fill()
+      }
+    }
+
     Canvas {
       id: board
       width: parent.width
@@ -535,7 +558,7 @@ BarWidget {
       onPaint: {
         var ctx = getContext("2d")
         var COLS = root.cols, ROWS = root.gridRows, P = board.cell
-        var lvl = new Uint8Array(COLS * ROWS), tone = new Array(COLS * ROWS)
+        var lvl = new Uint8Array(COLS * ROWS), tone = new Array(COLS * ROWS), litCells = []
         var d = root.dots, acc = root.accent.toString()
         var names = root.paletteNames()
         function pal(i) { return d ? d.palette[names[i]] : acc }
@@ -544,7 +567,7 @@ BarWidget {
           x = Math.floor(x); y = Math.floor(y)
           if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return
           var i = y * COLS + x
-          if (l >= lvl[i]) { lvl[i] = l; tone[i] = c || null }
+          if (l >= lvl[i]) { if (lvl[i] === 0) litCells.push(i); lvl[i] = l; tone[i] = c || null }
         }
         function text(str, x, y, l, c) {
           for (var n = 0; n < str.length; n++) {
@@ -569,7 +592,7 @@ BarWidget {
         function drawRow(r) {
           var hot = root.hoverRow === r.k, ready = root.keyReady(r.k)
           var x = r.x, y = r.y
-          text(r.label, x + 2, y, !ready ? 1 : (hot ? 3 : 2))
+          text(r.label, x + 2, y, !ready ? 1 : 3)
           var vt = root.valueText(r.k)
           var vtone = null
           if (ready && r.k === "color") vtone = acc
@@ -653,25 +676,25 @@ BarWidget {
           } else block(sxp + 1, 4, 5, 5, son ? 3 : 2, son ? acc : null)
         }
         drawScope()
-        text("DOTS", 4, 64, 2); for (var h1 = 26; h1 < 100; h1 += 2) put(h1, 67, 1)
-        text("POINTER", 106, 64, 2); for (var h2 = 134; h2 < 202; h2 += 2) put(h2, 67, 1)
-        text("WINDOWS", 4, 126, 2); for (var h3 = 48; h3 < 202; h3 += 2) put(h3, 129, 1)
+        text("DOTS", 4, 64, 3); for (var h1 = 26; h1 < 100; h1 += 2) put(h1, 67, 1)
+        text("POINTER", 106, 64, 3); for (var h2 = 134; h2 < 202; h2 += 2) put(h2, 67, 1)
+        text("WINDOWS", 4, 126, 3); for (var h3 = 48; h3 < 202; h3 += 2) put(h3, 129, 1)
         for (var ri = 0; ri < root.rowDefs.length; ri++) drawRow(root.rowDefs[ri])
-        block(6, 155, 2, 2, 3); text("PWR", 12, 153, 1)
-        block(40, 155, 2, 2, 3, "#4ae27a"); text("RDY", 46, 153, 1)
-        var plate = "DM-1.2 SER 0017"; text(plate, 202 - tw(plate), 153, 1)
+        block(6, 155, 2, 2, 3); text("PWR", 12, 153, 2)
+        block(40, 155, 2, 2, 3, "#4ae27a"); text("RDY", 46, 153, 2)
+        var plate = "DM-1.2 SER 0017"; text(plate, 202 - tw(plate), 153, 2)
         for (var f = 4; f < 202; f += 2) put(f, 149, 1)
 
         // ---- paint: one path per brightness and color
         ctx.reset()
-        ctx.fillStyle = "#0b0b0d"; ctx.fillRect(0, 0, width, height)
-        var ALPHA = [0.1, 0.3, 0.62, 1], groups = {}
-        for (var idx = 0; idx < COLS * ROWS; idx++) {
-          var gl = lvl[idx], gc = gl === 0 ? "#8a8a92" : (tone[idx] || acc), key = gl + gc
+        var ALPHA = [0.14, 0.34, 0.75, 1], groups = {}
+        for (var li = 0; li < litCells.length; li++) {
+          var idx = litCells[li]
+          var gl = lvl[idx], gc = tone[idx] || acc, key = gl + gc
           if (!groups[key]) groups[key] = { l: gl, c: gc, cells: [] }
           groups[key].cells.push(idx)
         }
-        var rad = P * 0.5, half = P * 0.44
+        var rad = P * 0.52, half = P * 0.46
         for (var gk in groups) {
           var grp = groups[gk], col = Qt.color(grp.c)
           ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, ALPHA[grp.l])
@@ -705,7 +728,11 @@ BarWidget {
           } else root.previewColor("")
         }
         onExited: { root.hoverRow = ""; root.previewColor("") }
-        onWheel: function(wheel) { root.wheelGesture(wheel.angleDelta.y); wheel.accepted = true }
+        onWheel: function(wheel) {
+          // A trackpad reports pixels; 40 pixels count as one wheel notch. A wheel reports 120 per notch.
+          root.wheelGesture(wheel.pixelDelta.y !== 0 ? wheel.pixelDelta.y * 3 : wheel.angleDelta.y)
+          wheel.accepted = true
+        }
         onClicked: function(m) {
           var cx = m.x / board.cell, cy = m.y / board.cell
           if (cy < 14) {   // the dot-shape switch at the top right
