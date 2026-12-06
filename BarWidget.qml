@@ -200,7 +200,12 @@ BarWidget {
   }
   // The shell replaces this widget's whole entry on every write, so always
   // write the complete set from the current state, never one key alone.
-  function persist() {
+  // Saving rewrites shell.json, which makes the whole bar re-read its config,
+  // so it waits until the clicking stops (or the panel closes).
+  function persist() { saveSoon.restart() }
+  Timer { id: saveSoon; interval: 3000; repeat: false; onTriggered: root.persistNow() }
+  function persistNow() {
+    saveSoon.stop()
     var api = bar && bar.shell
     if (!dots || !api || typeof api.updateEntryInline !== "function") return
     api.updateEntryInline("io.github.labrat-0.dot-matrice", {
@@ -215,7 +220,6 @@ BarWidget {
       dotRound: roundDots
     })
   }
-  function save(key, value) { persist() }
 
   function refresh() {
     if (!dotsPoll.running) dotsPoll.running = true
@@ -287,6 +291,7 @@ BarWidget {
     return "OmaDots" + (parts.length ? " · " + parts.join(" · ") : "")
   }
 
+  onPopupOpenChanged: if (!popupOpen && saveSoon.running) persistNow()
   function close() { popupOpen = false }
   function open() { popupOpen = true; refresh() }
   function toggle() { popupOpen ? close() : open() }
@@ -319,12 +324,9 @@ BarWidget {
   readonly property color accent: dotsReady ? dotHex : ink
 
   // ------------------------------------------------------------------ board
-  // The panel is a fine grid of dots. A small Canvas paints one pixel per grid
-  // cell, only when something changes, and a tiny shader draws every cell as a
-  // dot, round or square. At the top is a window onto the real wallpaper: the
-  // desktop's own shader at its real size, so it shows exactly what you get.
-  // Every choice is on show: click an option to pick it, click or drag a meter
-  // to set it. Scrolling over a row steps it too (up for the next one or more).
+  // A grid of tiles, one per setting, each a small dot picture. Click a tile
+  // to step it to its next value; right-click steps back. The dots under the
+  // picture show where it is. The wallpaper changes at once.
   property bool roundDots: true   // the dot shape, on the panel and the wallpaper
   function setShape(round) {
     if (roundDots === round) return
@@ -333,17 +335,8 @@ BarWidget {
     persist()
   }
 
-  readonly property real wantedWidth: Style.space(375)
-  readonly property int cols: 214
-  readonly property int gridRows: 276
-  readonly property int ctrlX: 64      // where every row's control starts, in cells
-  readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
-
   function keyReady(k) { return k === "opac" ? fadeReady : dotsReady }
   function paletteNames() { return dots && dots.palette ? Object.keys(dots.palette) : [] }
-  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
-  function round2(v) { return Math.round(v * 100) / 100 }
-  Timer { id: saveSoon; interval: 500; repeat: false; onTriggered: root.persist() }
 
   // The window opacity is one rule: every open window takes it, and so does every new one.
   // 100% is solid, which clears the rule.
@@ -356,174 +349,111 @@ BarWidget {
     fade = c
   }
 
-  // The rows, top to bottom. `y` is the row's text line, in cells.
-  readonly property var sections: [{ title: "DOTS", y: 72 }, { title: "POINTER", y: 155 }, { title: "WINDOWS", y: 224 }]
-  readonly property var rowDefs: [
-    { k: "color",  label: "COLOR",     y: 83,  kind: "swatch" },
-    { k: "space",  label: "SPACING",   y: 97,  kind: "seg", opts: ["FINE", "NORMAL", "WIDE"] },
-    { k: "bright", label: "BRIGHT",    y: 111, kind: "dial" },
-    { k: "shape",  label: "SHAPE",     y: 125, kind: "seg", opts: ["ROUND", "SQUARE"] },
-    { k: "work",   label: "WS COLORS", y: 139, kind: "seg", opts: ["OFF", "ON"] },
-    { k: "cursor", label: "CURSOR",    y: 166, kind: "seg", opts: ["NORMAL", "DOTS"] },
-    { k: "ptr",    label: "COLOR",     y: 180, kind: "swatch" },
-    { k: "glow",   label: "GLOW",      y: 194, kind: "dial" },
-    { k: "ping",   label: "PING",      y: 208, kind: "seg", opts: ["ONCE", "REPEAT"] },
-    { k: "border", label: "BORDER",    y: 235, kind: "seg", opts: ["LINE", "DOTS", "NONE"] },
-    { k: "opac",   label: "OPACITY",   y: 249, kind: "dial" }
-  ]
-  readonly property int segW: 46       // a choice box, and the step between boxes
-  readonly property int segStep: 50
-  readonly property int dialW: 109     // a meter: 37 bars, 3 cells apart
+  readonly property var levels: ({ bright: [0.2, 0.4, 0.6, 0.8, 1], glow: [0, 0.25, 0.5, 0.75, 1], opac: [100, 90, 80, 70, 60, 50] })
+  function levelIndex(k) {
+    if (!keyReady(k)) return 0
+    var v = k === "bright" ? dots.brightness : (k === "glow" ? dots.glowStrength : ruleLevel)
+    var L = levels[k], best = 0
+    for (var i = 1; i < L.length; i++) if (Math.abs(L[i] - v) < Math.abs(L[best] - v)) best = i
+    return best
+  }
 
-  // Which choice is current, as an index into the row's options.
-  function currentIndex(k) {
-    if (!dots) return -1
-    var n = paletteNames()
-    switch (k) {
-    case "color": return n.indexOf(dots.colorName)
-    case "ptr": return dots.cursorColor === "" ? 0 : n.indexOf(dots.cursorColor) + 1
-    case "space": return ["fine", "normal", "wide"].indexOf(dots.density)
-    case "shape": return roundDots ? 0 : 1
-    case "work": return dots.workspaceColors ? 1 : 0
-    case "cursor": return dots.cursor ? 1 : 0
-    case "ping": return dots.ping !== false ? 1 : 0
-    case "border": return ["normal", "dots", "none"].indexOf(borderMode)
-    }
-    return -1
-  }
-  function optionCount(k) {
-    var n = paletteNames().length
-    return { color: n, ptr: n + 1, space: 3, shape: 2, work: 2, cursor: 2, ping: 2, border: 3 }[k] || 0
-  }
-  function pick(k, i) {
-    if (!keyReady(k) || i < 0 || i >= optionCount(k) || i === currentIndex(k)) return
+  function cycle(k, d) {
+    if (!keyReady(k)) return
     stateHoldUntil = Date.now() + 1500
     var n = paletteNames()
     switch (k) {
     case "color":
-      send(dotsId, "setColor", n[i])
-      var c = Object.assign({}, dots); c.colorName = n[i]; dots = c
+      var name = n[(n.indexOf(dots.colorName) + d + n.length) % n.length]
+      send(dotsId, "setColor", name)
+      var c = Object.assign({}, dots); c.colorName = name; dots = c
       break
-    case "ptr": setCursorColor(i === 0 ? "" : n[i - 1]); break
-    case "space": setDensity(["fine", "normal", "wide"][i]); break
-    case "shape": setShape(i === 0); break
-    case "work": setDotsOption("workspaceColors", "setWorkspaceColors", i === 1); break
-    case "cursor": setDotsOption("cursor", "setCursor", i === 1); break
-    case "ping": setDotsOption("ping", "setPing", i === 1); break
-    case "border": setBorderMode(["normal", "dots", "none"][i]); break
+    case "ptr": stepCursorColor(d); break
+    case "space":
+      var o = ["fine", "normal", "wide"]
+      setDensity(o[(o.indexOf(dots.density) + d + 3) % 3]); break
+    case "shape": setShape(!roundDots); break
+    case "work": setDotsOption("workspaceColors", "setWorkspaceColors", !dots.workspaceColors); break
+    case "cursor": setDotsOption("cursor", "setCursor", !dots.cursor); break
+    case "ping": setDotsOption("ping", "setPing", dots.ping === false); break
+    case "border":
+      var m = ["normal", "dots", "none"]
+      setBorderMode(m[(m.indexOf(borderMode) + d + 3) % 3]); break
+    default:
+      var L = levels[k], j = (levelIndex(k) + d + L.length) % L.length
+      if (k === "bright") setDots("brightness", L[j])
+      else if (k === "glow") setDots("glowStrength", L[j])
+      else setRule(L[j])
+      persist()
     }
   }
-  function dialValue(k) {   // 0..1
-    if (!keyReady(k)) return 0
-    if (k === "bright") return (dots.brightness - 0.2) / 0.8
-    if (k === "glow") return dots.glowStrength
-    return (ruleLevel - 15) / 85
+
+  // The tiles. Pictures are 7x7 dots, "#" lit. `mark` is how the dots under
+  // the picture show the value: "pick" lights the one chosen, "fill" lights
+  // up to the level, "lamp" is one dot for on or off.
+  readonly property var tiles: [
+    { k: "color",  name: "Color",         mark: "",     art: "..###...#####.#####################.#####...###.." },
+    { k: "space",  name: "Spacing",       mark: "pick", art: "#.#.#.#.......#.#.#.#.......#.#.#.#.......#.#.#.#" },
+    { k: "bright", name: "Brightness",    mark: "fill", art: "#..#..#.#...#...###..#.###.#..###...#...#.#..#..#" },
+    { k: "shape",  name: "Dot shape",     mark: "pick", art: "........##.##..##.##.........##.##..##.##........" },
+    { k: "work",   name: "Workspace colors", mark: "lamp", art: "###.####.#.#.####.###.......###.####.#.#.####.###" },
+    { k: "cursor", name: "Dot pointer",   mark: "lamp", art: "#......##.....###....####...#####..##.##..#...##." },
+    { k: "ptr",    name: "Pointer color", mark: "",     art: "...#............###..#.###.#..###............#..." },
+    { k: "glow",   name: "Glow",          mark: "fill", art: "............##...####.######...####.....##......." },
+    { k: "ping",   name: "Ping",          mark: "lamp", art: "..###...#...#.#..#..##.###.##..#..#.#...#...###.." },
+    { k: "border", name: "Window border", mark: "pick", art: "########.....##.....##.....##.....##.....########" },
+    { k: "opac",   name: "Window opacity", mark: "fill", art: "########.#.#.###.#.###.#.#.###.#.###.#.#.########" }
+  ]
+  function tileOn(k) {   // switches show a dim picture when off
+    if (!keyReady(k)) return false
+    if (k === "work") return dots.workspaceColors
+    if (k === "cursor") return dots.cursor
+    if (k === "ping") return dots.ping !== false
+    if (k === "glow") return dots.glowStrength > 0.01
+    return true
   }
-  function setDial(k, frac) {
-    if (!keyReady(k)) return
-    stateHoldUntil = Date.now() + 1500
-    if (k === "bright") { setDots("brightness", clamp(Math.round((0.2 + 0.8 * frac) * 20) / 20, 0.2, 1)); saveSoon.restart() }
-    else if (k === "glow") { setDots("glowStrength", clamp(Math.round(frac * 20) / 20, 0, 1)); saveSoon.restart() }
-    else setRule(clamp(Math.round((15 + 85 * frac) / 5) * 5, 15, 100))
+  function tileColor(k) {
+    if (k === "ptr" && dotsReady && dots.cursorColor !== "") return dots.palette[dots.cursorColor]
+    return accent
   }
-  function stepKey(k, d) {
-    if (!keyReady(k)) return
-    if (k === "bright" || k === "glow" || k === "opac") {
-      stateHoldUntil = Date.now() + 1500
-      if (k === "bright") { setDots("brightness", clamp(round2(dots.brightness + d * 0.05), 0.2, 1)); saveSoon.restart() }
-      else if (k === "glow") { setDots("glowStrength", clamp(round2(dots.glowStrength + d * 0.05), 0, 1)); saveSoon.restart() }
-      else setRule(clamp(ruleLevel + d * 5, 15, 100))
-      return
+  // The dots under a picture: how many, and which are lit.
+  function markCount(t) {
+    if (t.mark === "lamp") return 1
+    if (t.mark === "pick") return t.k === "shape" ? 2 : 3
+    if (t.mark === "fill") return t.k === "bright" ? 5 : (t.k === "glow" ? 4 : 5)
+    return 0
+  }
+  function markLit(t, i) {
+    if (!keyReady(t.k)) return false
+    if (t.mark === "lamp") return tileOn(t.k)
+    if (t.mark === "pick") {
+      var at = t.k === "space" ? ["fine", "normal", "wide"].indexOf(dots.density)
+        : (t.k === "shape" ? (roundDots ? 0 : 1) : ["normal", "dots", "none"].indexOf(borderMode))
+      return i === at
     }
-    var count = optionCount(k), at = currentIndex(k)
-    pick(k, k === "color" || k === "ptr" ? (at + d + count) % count : clamp(at + d, 0, count - 1))
+    var j = levelIndex(t.k)
+    return t.k === "bright" ? i <= j : i < j
   }
-  function dialText(k) {
-    if (!keyReady(k)) return ""
-    if (k === "glow" && dots.glowStrength < 0.01) return "OFF"
-    return Math.round(k === "bright" ? dots.brightness * 100 : (k === "glow" ? dots.glowStrength * 100 : ruleLevel)) + "%"
-  }
-
-  // What is under the pointer, in grid cells: { k, i } where i is a choice,
-  // -1 for the row's label and -2 for a meter.
-  function targetAt(cx, cy) {
-    for (var r = 0; r < rowDefs.length; r++) {
-      var row = rowDefs[r]
-      if (cy < row.y - 3 || cy >= row.y + 11) continue
-      if (cx < ctrlX - 2) return { k: row.k, i: -1 }
-      var x = cx - ctrlX
-      if (row.kind === "dial") return x <= dialW + 2 ? { k: row.k, i: -2 } : { k: row.k, i: -1 }
-      if (row.kind === "seg") {
-        var si = Math.floor((x + 2) / segStep)
-        return { k: row.k, i: si < row.opts.length ? si : -1 }
-      }
-      var count = optionCount(row.k)
-      if (row.k === "color") return { k: row.k, i: x < 142 ? clamp(Math.floor((x - 1) / 10), 0, count - 1) : -1 }
-      if (x < 38) return { k: row.k, i: 0 }
-      return { k: row.k, i: x < 141 ? 1 + clamp(Math.floor((x - 42) / 7), 0, count - 2) : -1 }
+  function valueText(k) {
+    if (!keyReady(k)) return k === "opac" ? "needs OmaFade" : "theme off"
+    switch (k) {
+    case "color": return titleCase(dots.colorName)
+    case "ptr": return dots.cursorColor === "" ? "Match" : titleCase(dots.cursorColor)
+    case "space": return titleCase(dots.density)
+    case "shape": return roundDots ? "Round" : "Square"
+    case "border": return { normal: "Line", dots: "Dots", none: "None" }[borderMode]
+    case "bright": return Math.round(dots.brightness * 100) + "%"
+    case "glow": return dots.glowStrength < 0.01 ? "Off" : Math.round(dots.glowStrength * 100) + "%"
+    case "opac": return ruleLevel + "%"
+    case "ping": return dots.ping !== false ? "Every 7 s" : "Once"
     }
-    return null
+    return tileOn(k) ? "On" : "Off"
   }
+  property string hoverKey: ""
 
-  readonly property var hints: ({
-    space: ["A 5 PX GRID", "A 7 PX GRID", "A 10 PX GRID"],
-    shape: ["SOFT ROUND DOTS", "SQUARE DOTS"],
-    work: ["ONE COLOR EVERYWHERE", "A COLOR PER WORKSPACE"],
-    cursor: ["THE NORMAL POINTER", "A POINTER MADE OF DOTS"],
-    ping: ["PING ONCE WHEN IT STOPS", "PING AGAIN EVERY 7 SECONDS"],
-    border: ["THE HYPRLAND BORDER", "LIT DOTS AROUND THE WINDOW", "NO BORDER"]
-  })
-  function hintText() {
-    if (!dotsReady) return "TURN ON THE DOT MATRICE THEME"
-    var k = hoverRow
-    if (k === "") return "CLICK, DRAG OR SCROLL A ROW"
-    if (k === "opac") return fadeReady ? "EVERY WINDOW, NEW ONES TOO" : "NEEDS THE OMAFADE PLUGIN"
-    if (k === "bright") return "BRIGHTNESS " + dialText(k)
-    if (k === "glow") return "TRAIL GLOW " + dialText(k)
-    var i = hoverIdx >= 0 ? hoverIdx : currentIndex(k), n = paletteNames()
-    if (k === "color") return String(n[i] || "").replace("-", " ").toUpperCase()
-    if (k === "ptr") return i === 0 ? "SAME COLOR AS THE DOTS" : String(n[i - 1] || "").replace("-", " ").toUpperCase()
-    return hints[k] ? hints[k][i] || "" : ""
-  }
-
-  // Scrolling: one step per wheel notch. A trackpad needs a longer swipe per
-  // step, its coasting after you lift off is ignored, and a scroll stays on the
-  // row it began on until a short pause.
-  property string hoverRow: ""
-  property int hoverIdx: -1
-  property string lockRow: ""
-  property real lockAt: 0
-  property real wheelCarry: 0
-  property real lastStepAt: 0
-  function wheelGesture(delta, pixels, coasting) {
-    if (coasting) return
-    var now = Date.now()
-    if (lockRow === "" || now - lockAt > 250) { lockRow = hoverRow; wheelCarry = 0 }
-    lockAt = now
-    if (lockRow === "") return
-    wheelCarry += delta
-    if (Math.abs(wheelCarry) < (pixels ? 90 : 120)) return
-    if (now - lastStepAt < (pixels ? 170 : 70)) { wheelCarry = 0; return }
-    var d = wheelCarry > 0 ? 1 : -1
-    wheelCarry = 0
-    lastStepAt = now
-    stepKey(lockRow, d)
-  }
-
-  // 5x7 dot-matrix letters, one row per number (5 bits).
-  readonly property var dotFont: ({
-    "A":[14,17,17,31,17,17,17],"B":[30,17,17,30,17,17,30],"C":[14,17,16,16,16,17,14],"D":[30,17,17,17,17,17,30],
-    "E":[31,16,16,30,16,16,31],"F":[31,16,16,30,16,16,16],"G":[14,17,16,23,17,17,15],"H":[17,17,17,31,17,17,17],
-    "I":[14,4,4,4,4,4,14],"J":[7,2,2,2,2,18,12],"K":[17,18,20,24,20,18,17],"L":[16,16,16,16,16,16,31],
-    "M":[17,27,21,21,17,17,17],"N":[17,17,25,21,19,17,17],"O":[14,17,17,17,17,17,14],"P":[30,17,17,30,16,16,16],
-    "Q":[14,17,17,17,21,18,13],"R":[30,17,17,30,20,18,17],"S":[15,16,16,14,1,1,30],"T":[31,4,4,4,4,4,4],
-    "U":[17,17,17,17,17,17,14],"V":[17,17,17,17,17,10,4],"W":[17,17,17,21,21,21,10],"X":[17,17,10,4,10,17,17],
-    "Y":[17,17,17,10,4,4,4],"Z":[31,1,2,4,8,16,31],
-    "0":[14,17,19,21,25,17,14],"1":[4,12,4,4,4,4,14],"2":[14,17,1,2,4,8,31],"3":[31,2,4,2,1,17,14],
-    "4":[2,6,10,18,31,2,2],"5":[31,16,30,1,1,17,14],"6":[6,8,16,30,17,17,14],"7":[31,1,2,4,8,8,8],
-    "8":[14,17,17,14,17,17,14],"9":[14,17,17,15,1,2,12],
-    "%":[24,25,2,4,8,19,3],".":[0,0,0,0,0,12,12],"-":[0,0,0,31,0,0,0],",":[0,0,0,0,12,4,8]
-  })
+  readonly property real tileSize: Style.space(60)
+  readonly property real dotSize: Style.space(4)
+  readonly property real dotGap: Style.space(2)
 
   PopupCard {
     id: popup
@@ -531,281 +461,98 @@ BarWidget {
     bar: root.bar
     owner: root
     open: root.popupOpen
-    contentWidth: popup.fittedContentWidth(root.wantedWidth)
-    contentHeight: popup.fittedContentHeight(board.height)
+    contentWidth: popup.fittedContentWidth(tileGrid.width + popup.padding * 2 + 2)
+    contentHeight: popup.fittedContentHeight(board.implicitHeight)
 
-    Item {
+    Column {
       id: board
-      width: parent.width
-      readonly property real cell: width / root.cols   // one grid cell, in logical pixels
-      height: cell * root.gridRows
+      spacing: Style.space(8)
 
-      // Each cell is painted as a 2x2 block, so the shader always reads the
-      // middle of a solid block whatever the screen scale.
-      Canvas {
-        id: cells
-        width: root.cols * 2
-        height: root.gridRows * 2
-        readonly property string sig: JSON.stringify([root.dots, root.ruleLevel, root.borderMode, root.roundDots,
-                                                      root.accent.toString(), root.hoverRow, root.hoverIdx, root.fade !== null])
-        onSigChanged: requestPaint()
+      Grid {
+        id: tileGrid
+        columns: 4
+        spacing: Style.space(6)
+        Repeater {
+          model: root.tiles
+          Item {
+            id: tile
+            required property var modelData
+            readonly property string k: modelData.k
+            readonly property bool ready: root.keyReady(k)
+            readonly property bool on: root.tileOn(k)
+            readonly property color ink: root.tileColor(k)
+            width: root.tileSize
+            height: root.tileSize
+            opacity: ready ? 1 : 0.3
 
-        onPaint: {
-          var ctx = getContext("2d")
-          ctx.reset()
-          ctx.scale(2, 2)
-          var d = root.dots, acc = root.accent.toString(), ink = "#d8d8de"
-          var names = root.paletteNames(), X = root.ctrlX
-          var groups = {}
-          var ALPHA = [0, 0.32, 0.74, 1]
-          function put(x, y, l, c) {
-            var key = (c || ink) + "|" + l
-            var g = groups[key] || (groups[key] = [])
-            g.push(x, y)
-          }
-          function text(str, x, y, l, c) {
-            for (var n = 0; n < str.length; n++) {
-              var g = root.dotFont[str.charAt(n)]
-              if (g) for (var r = 0; r < 7; r++) for (var k = 0; k < 5; k++) if (g[r] & (16 >> k)) put(x + k, y + r, l, c)
-              x += 6
-            }
-          }
-          function tw(s) { return s.length * 6 - 1 }
-          function rect(x, y, w, h, l, c) {
-            for (var i = 0; i < w; i++) { put(x + i, y, l, c); put(x + i, y + h - 1, l, c) }
-            for (var j = 1; j < h - 1; j++) { put(x, y + j, l, c); put(x + w - 1, y + j, l, c) }
-          }
-          function block(x, y, w, h, l, c) { for (var j = 0; j < h; j++) for (var i = 0; i < w; i++) put(x + i, y + j, l, c) }
-          function rule(x0, x1, y) { for (var x = x0; x < x1; x += 2) put(x, y, 1) }
-
-          text("OMADOTS", 4, 3, 3, acc)
-          rect(4, 14, 206, 53, 1)
-          for (var si = 0; si < root.sections.length; si++) {
-            var sec = root.sections[si]
-            text(sec.title, 4, sec.y, 2)
-            rule(4 + tw(sec.title) + 4, 210, sec.y + 3)
-          }
-          for (var ri = 0; ri < root.rowDefs.length; ri++) {
-            var row = root.rowDefs[ri], y = row.y, k = row.k
-            var ready = root.keyReady(k), hot = root.hoverRow === k
-            text(row.label, 4, y, !ready ? 1 : (hot ? 3 : 2), hot && ready ? acc : null)
-            if (!ready) { text(k === "opac" ? "NEEDS OMAFADE" : "N/A", X, y, 1); continue }
-            var at = root.currentIndex(k), hi = hot ? root.hoverIdx : -1
-            if (row.kind === "seg") {
-              for (var o = 0; o < row.opts.length; o++) {
-                var sx = X + o * root.segStep, label = row.opts[o], sel = o === at, over = o === hi
-                rect(sx, y - 2, root.segW, 11, sel ? 3 : (over ? 2 : 1), sel ? acc : null)
-                text(label, sx + Math.floor((root.segW - tw(label)) / 2), y, sel ? 3 : (over ? 3 : 2), sel ? acc : null)
-              }
-            } else if (row.kind === "swatch") {
-              var isPtr = k === "ptr", start = isPtr ? X + 43 : X + 3, pitch = isPtr ? 7 : 10, size = isPtr ? 5 : 6
-              if (isPtr) {
-                var mSel = at === 0, mOver = hi === 0
-                rect(X, y - 2, 36, 11, mSel ? 3 : (mOver ? 2 : 1), mSel ? acc : null)
-                text("MATCH", X + 3, y, mSel ? 3 : (mOver ? 3 : 2), mSel ? acc : null)
-              }
-              for (var p = 0; p < names.length; p++) {
-                var idx = isPtr ? p + 1 : p, px = start + p * pitch, col = d.palette[names[p]]
-                var top = y + Math.floor((7 - size) / 2)
-                block(px, top, size, size, idx === at ? 3 : 2, col)
-                if (idx === at) rect(px - 2, top - 2, size + 4, size + 4, 3)
-                else if (idx === hi) rect(px - 2, top - 2, size + 4, size + 4, 1)
-              }
-            } else {
-              var lit = Math.round(root.dialValue(k) * 36)
-              for (var b = 0; b < 37; b++) {
-                var h = 2 + Math.round(b * 5 / 36)
-                for (var j = 0; j < h; j++) put(X + b * 3, y + 6 - j, b <= lit ? 3 : 1, b <= lit ? acc : null)
-              }
-              var vt = root.dialText(k)
-              text(vt, 210 - tw(vt), y, 3, acc)
-            }
-          }
-          rule(4, 210, 263)
-          text(root.hintText(), 4, 267, 2)
-
-          for (var key in groups) {
-            var parts = key.split("|"), qc = Qt.color(parts[0]), g = groups[key]
-            ctx.fillStyle = Qt.rgba(qc.r, qc.g, qc.b, ALPHA[Number(parts[1])])
-            for (var q = 0; q < g.length; q += 2) ctx.fillRect(g[q], g[q + 1], 1, 1)
-          }
-        }
-      }
-      ShaderEffectSource {
-        id: cellsTexture
-        sourceItem: cells
-        hideSource: true
-        smooth: false
-      }
-      ShaderEffect {
-        anchors.fill: parent
-        property var source: cellsTexture
-        property size grid: Qt.size(root.cols, root.gridRows)
-        property size size: Qt.size(width, height)
-        property real dpr: root.dpr
-        property real squareDots: root.roundDots ? 0 : 1
-        property vector4d unlit: Qt.vector4d(0.075, 0.075, 0.08, 0.14)
-        property vector4d base: Qt.vector4d(0.043, 0.043, 0.051, 1)
-        fragmentShader: Qt.resolvedUrl("shaders/panelgrid.frag.qsb")
-      }
-
-      // A window onto the wallpaper, drawn by the desktop's own shader at its
-      // real size, with a window on it. Move the pointer over it to try the
-      // trail; at rest it pings the way the desktop does.
-      Item {
-        id: preview
-        x: 5 * board.cell
-        y: 15 * board.cell
-        width: 204 * board.cell
-        height: 51 * board.cell
-        clip: true
-
-        property real now: Date.now()
-        property real lastMove: Date.now()
-        property bool inside: false
-        property point pointer: restPoint
-        readonly property point restPoint: Qt.point(width * 0.74, height * 0.55)
-        property var trail: []
-        function note(x, y) {
-          var t = Date.now()
-          pointer = Qt.point(x, y); lastMove = t; now = t
-          var last = trail.length ? trail[0] : null
-          if (last && Math.abs(last.x - x) + Math.abs(last.y - y) < 8) {
-            var head = trail.slice(); head[0] = { x: x, y: y, t: t }; trail = head
-          } else trail = [{ x: x, y: y, t: t }].concat(trail).slice(0, 12)
-        }
-        function leave() { inside = false; pointer = restPoint; trail = []; lastMove = Date.now() }
-        Connections {
-          target: root
-          function onPopupOpenChanged() { if (root.popupOpen) preview.leave() }
-        }
-
-        readonly property bool cursorOn: root.dotsReady && root.dots.cursor
-        readonly property real restFor: now - lastMove
-        readonly property real pingAge: root.dotsReady && root.dots.ping !== false ? (restFor - 700) % 7000 : restFor - 700
-        readonly property bool pulsing: cursorOn && restFor > 700 && pingAge < 4000
-        readonly property real pulseNow: !pulsing ? 0
-          : 0.7 * Math.min(1, pingAge / 300) * Math.min(1, (4000 - pingAge) / 500)
-              * (0.5 - 0.5 * Math.cos(2 * Math.PI * pingAge / 1800))
-        readonly property bool live: root.popupOpen && root.dotsReady
-          && (restFor < 1600 || pulsing || (trail.length > 0 && now - trail[0].t < 420))
-        Timer { interval: 33; repeat: true; running: preview.live; onTriggered: preview.now = Date.now() }
-        Timer { interval: 250; repeat: true; running: root.popupOpen && root.dotsReady && !preview.live; onTriggered: preview.now = Date.now() }
-
-        readonly property rect win: Qt.rect(Math.round(width * 0.05), Math.round(height * 0.2),
-                                            Math.round(width * 0.42), Math.round(height * 0.6))
-        ShaderEffect {
-          id: field
-          anchors.fill: parent
-          visible: root.dotsReady
-          property real intensity: 7.0
-          property real level: root.dotsReady ? root.dots.brightness : 1
-          property real dotScale: 1.4
-          property real glowStrength: root.dotsReady ? root.dots.glowStrength : 0.5
-          property real squareDots: root.roundDots ? 0 : 1
-          property real ringK: root.borderMode === "dots" ? 1 : 0
-          Behavior on ringK { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-          property vector4d winRect: Qt.vector4d(preview.win.x, preview.win.y, preview.win.width, preview.win.height)
-          function tp(i) { var p = preview.trail[i]; return p ? Qt.point(p.x, p.y) : Qt.point(-9999, -9999) }
-          function ta(i) { var p = preview.trail[i]; return p ? Math.max(0, Math.min(1, (preview.now - p.t) / 420)) : 1 }
-          property vector4d trail01: Qt.vector4d(tp(0).x, tp(0).y, tp(1).x, tp(1).y)
-          property vector4d trail23: Qt.vector4d(tp(2).x, tp(2).y, tp(3).x, tp(3).y)
-          property vector4d trail45: Qt.vector4d(tp(4).x, tp(4).y, tp(5).x, tp(5).y)
-          property vector4d trail67: Qt.vector4d(tp(6).x, tp(6).y, tp(7).x, tp(7).y)
-          property vector4d trail89: Qt.vector4d(tp(8).x, tp(8).y, tp(9).x, tp(9).y)
-          property vector4d trailAB: Qt.vector4d(tp(10).x, tp(10).y, tp(11).x, tp(11).y)
-          property vector4d age0123: Qt.vector4d(ta(0), ta(1), ta(2), ta(3))
-          property vector4d age4567: Qt.vector4d(ta(4), ta(5), ta(6), ta(7))
-          property vector4d age89AB: Qt.vector4d(ta(8), ta(9), ta(10), ta(11))
-          property real spacing: root.dotsReady ? ({ fine: 5, normal: 7, wide: 10 })[root.dots.density] : 7
-          property real dpr: root.dpr
-          property size size: Qt.size(width, height)
-          property point mouse: preview.pointer
-          property real mouseK: preview.restFor < 700 ? 1 : 0
-          Behavior on mouseK { NumberAnimation { duration: field.mouseK > 0.5 ? 450 : 160; easing.type: Easing.OutCubic } }
-          property real pulse: preview.pulseNow
-          property real pulseT: preview.pingAge / 1000
-          property real heat: preview.restFor > 700 ? 1 : 0
-          Behavior on heat { NumberAnimation { duration: field.heat < 0.5 ? 900 : 300; easing.type: Easing.OutCubic } }
-          property color tint: root.accent
-          fragmentShader: Qt.resolvedUrl("shaders/dotfield.frag.qsb")
-        }
-
-        // The window: its body takes the opacity rule; LINE draws Hyprland's border.
-        Item {
-          x: preview.win.x; y: preview.win.y; width: preview.win.width; height: preview.win.height
-          visible: root.dotsReady
-          Rectangle {
-            anchors.fill: parent
-            color: "#141417"
-            opacity: root.ruleLevel / 100
-            Column {
-              x: Style.space(8); y: Style.space(8); spacing: Style.space(5)
-              Repeater {
-                model: [0.7, 0.45, 0.6, 0.3]
-                Rectangle { required property real modelData; width: preview.win.width * modelData; height: Style.space(2); radius: 1; color: root.ink; opacity: 0.35 }
-              }
-            }
-          }
-          Rectangle {
-            anchors.fill: parent
-            visible: root.borderMode === "normal"
-            color: "transparent"
-            border.width: Math.max(1, Style.space(2))
-            border.color: root.ink
-            opacity: 0.8
-          }
-        }
-
-        // The resting dot pointer (when hovering, the real one is right here).
-        Item {
-          visible: preview.cursorOn && !preview.inside
-          readonly property real s: Style.space(22) / 32
-          x: preview.restPoint.x - 16 * s; y: preview.restPoint.y - 16 * s
-          Repeater {
-            model: root.cursorSprite
             Rectangle {
-              required property var modelData
-              readonly property real s: parent.s
-              x: (modelData.x - modelData.r) * s; y: (modelData.y - modelData.r) * s
-              width: 2 * modelData.r * s; height: width; radius: width / 2
-              opacity: modelData.o
-              color: root.dotsReady && root.dots.cursorColor !== "" ? root.dots.palette[root.dots.cursorColor] : root.accent
+              anchors.fill: parent
+              radius: Style.space(8)
+              color: "transparent"
+              border.width: 1
+              border.color: root.accent
+              opacity: area.containsMouse && tile.ready ? 0.45 : 0.1
+            }
+            Grid {
+              columns: 7
+              spacing: root.dotGap
+              anchors.horizontalCenter: parent.horizontalCenter
+              y: Style.space(8)
+              Repeater {
+                model: 49
+                Rectangle {
+                  required property int index
+                  readonly property bool lit: tile.modelData.art.charAt(index) === "#"
+                  width: root.dotSize; height: root.dotSize
+                  radius: root.roundDots ? width / 2 : 0
+                  color: lit ? tile.ink : root.ink
+                  opacity: lit ? (tile.on ? 1 : 0.35) : 0.07
+                }
+              }
+            }
+            Row {
+              spacing: Style.space(4)
+              anchors.horizontalCenter: parent.horizontalCenter
+              anchors.bottom: parent.bottom
+              anchors.bottomMargin: Style.space(6)
+              Repeater {
+                model: root.markCount(tile.modelData)
+                Rectangle {
+                  required property int index
+                  readonly property bool lit: root.markLit(tile.modelData, index)
+                  width: root.dotSize; height: root.dotSize
+                  radius: root.roundDots ? width / 2 : 0
+                  color: lit ? root.accent : root.ink
+                  opacity: lit ? 1 : 0.18
+                }
+              }
+            }
+            MouseArea {
+              id: area
+              anchors.fill: parent
+              hoverEnabled: true
+              acceptedButtons: Qt.LeftButton | Qt.RightButton
+              cursorShape: tile.ready ? Qt.PointingHandCursor : Qt.ArrowCursor
+              onContainsMouseChanged: root.hoverKey = containsMouse ? tile.k : (root.hoverKey === tile.k ? "" : root.hoverKey)
+              onPressed: function(m) { root.cycle(tile.k, m.button === Qt.RightButton ? -1 : 1) }
             }
           }
         }
       }
 
-      MouseArea {
-        anchors.fill: parent
-        hoverEnabled: true
-        acceptedButtons: Qt.LeftButton
-        property string dragKey: ""
-        function cellOf(m) { return [m.x / board.cell, m.y / board.cell] }
-        function track(m) {
-          var c = cellOf(m), t = root.targetAt(c[0], c[1])
-          root.hoverRow = t ? t.k : ""
-          root.hoverIdx = t ? t.i : -1
-          var px = m.x - preview.x, py = m.y - preview.y
-          if (px >= 0 && py >= 0 && px <= preview.width && py <= preview.height) { preview.inside = true; preview.note(px, py) }
-          else if (preview.inside) preview.leave()
-          cursorShape = t && t.i !== -1 ? Qt.PointingHandCursor : Qt.ArrowCursor
-        }
-        onPositionChanged: function(m) {
-          track(m)
-          if (dragKey !== "") root.setDial(dragKey, root.clamp((m.x / board.cell - root.ctrlX) / root.dialW, 0, 1))
-        }
-        onPressed: function(m) {
-          var c = cellOf(m), t = root.targetAt(c[0], c[1])
-          if (!t) return
-          if (t.i === -2) { dragKey = t.k; root.setDial(t.k, root.clamp((c[0] - root.ctrlX) / root.dialW, 0, 1)) }
-          else if (t.i >= 0) root.pick(t.k, t.i)
-        }
-        onReleased: dragKey = ""
-        onWheel: function(wheel) {
-          var px = wheel.pixelDelta.y !== 0
-          root.wheelGesture(px ? wheel.pixelDelta.y : wheel.angleDelta.y, px, wheel.phase === Qt.ScrollMomentum)
-          wheel.accepted = true
+      Text {
+        width: tileGrid.width
+        horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
+        font.family: root.face
+        font.pixelSize: Style.space(12)
+        color: root.ink
+        opacity: 0.75
+        text: {
+          if (root.hoverKey === "") return " "
+          for (var i = 0; i < root.tiles.length; i++)
+            if (root.tiles[i].k === root.hoverKey) return root.tiles[i].name + "  ·  " + root.valueText(root.hoverKey)
+          return " "
         }
       }
     }

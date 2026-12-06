@@ -61,31 +61,19 @@ Click the palette icon in the bar (the dots in your current color).
 
 <p align="center"><img src="panel-demo.webp" alt="The Dot Matrice panel switching colors: the dot clusters, the panel accent and the whole wallpaper change together" width="420"></p>
 
-The panel is drawn as one fine grid of dots. At the top is a window onto the wallpaper, drawn by the
-desktop's own shader at its real size, so it shows exactly what you will get: your color, spacing,
-brightness, dot shape, a window with its border and opacity, and the pointer's glow and ping. Move
-the pointer over it to try the trail.
+The panel is a grid of small dot pictures, one per setting: dot color, spacing, brightness, dot
+shape, workspace colors, the dot pointer, pointer color, glow, ping, window border and window
+opacity. Click a picture to step it to its next value, and right-click to step back. The dots under
+a picture show where it is, a switch's picture dims when it is off, and hovering a picture names it
+and its value. The wallpaper changes at once.
 
-Under it, every setting is a row with all of its choices on show:
+Window opacity is one rule: the level applies to every open window and to every window you open
+later, and 100% is solid. It needs OmaFade. Video apps and sites always stay solid.
 
-- **DOTS:** COLOR (one square per color), SPACING (fine, normal, wide), BRIGHT, SHAPE (round or
-  square, on the panel and the wallpaper), and WS COLORS (a different color per workspace).
-- **POINTER:** CURSOR (normal or the dot pointer), COLOR (match the dots, or any color), GLOW and
-  PING (once when it stops, or again every seven seconds).
-- **WINDOWS:** BORDER (Hyprland's line, lit dots around the focused window, or none) and OPACITY.
-  Opacity is one rule: the level you set applies to every open window and to every window you
-  open later, and 100% is solid. It needs OmaFade and shows NEEDS OMAFADE without it. Video apps
-  and sites always stay solid.
-
-Click a choice to pick it, and click or drag a meter to set it. Scrolling over a row steps it too:
-up for the next choice or more, down for the previous one or less. A wheel notch is one step; a
-trackpad needs a longer swipe per step and ignores the coasting after you lift off, and a scroll
-stays on the row it began on until you pause. The line at the bottom says what the choice under
-the pointer does. A new color shows on the dots at once; the theme background follows a moment
-after the last pick. The panel saves its settings in its own bar entry in
-`~/.config/omarchy/shell.json` and puts them back when the shell starts. It talks to the wallpaper
-and to OmaFade through their command targets, with a deadline on every command, and uses no
-network.
+The panel saves its settings in its own bar entry in `~/.config/omarchy/shell.json` a few seconds
+after the last click, or when it closes, and puts them back when the shell starts. It talks to the
+wallpaper and to OmaFade through their command targets, with a deadline on every command, and uses
+no network.
 
 ## Settings
 
