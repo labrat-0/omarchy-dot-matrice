@@ -44,6 +44,7 @@ BarWidget {
       glowStrength: num(d.glowStrength, 0.35, 0, 1),
       density: ["fine", "normal", "wide"].indexOf(d.density) >= 0 ? d.density : "normal",
       workspaceColors: d.workspaceColors === true, cursor: d.cursor === true, border: d.border === true,
+      ping: d.ping !== false,
       cursorColor: typeof d.cursorColor === "string" && /^[a-z-]{1,24}$/.test(d.cursorColor) && palette[d.cursorColor] ? d.cursorColor : "",
       themeActive: d.themeActive === true,
       colorName: palette[d.color] ? d.color : "white", palette: palette
@@ -195,6 +196,7 @@ BarWidget {
     if (setting("dotWorkspaceColors", false) === true) setDotsOption("workspaceColors", "setWorkspaceColors", true)
     if (setting("dotCursor", false) === true) setDotsOption("cursor", "setCursor", true)
     if (setting("dotBorder", false) === true) setDotsOption("border", "setBorder", true)
+    if (setting("dotPing", true) === false) setDotsOption("ping", "setPing", false)
     var savedCursorColor = String(setting("dotCursorColor", ""))
     if (savedCursorColor !== "" && dots.palette[savedCursorColor]) setCursorColor(savedCursorColor)
   }
@@ -210,7 +212,8 @@ BarWidget {
       dotWorkspaceColors: dots.workspaceColors === true,
       dotCursor: dots.cursor === true,
       dotBorder: dots.border === true,
-      dotCursorColor: dots.cursorColor
+      dotCursorColor: dots.cursorColor,
+      dotPing: dots.ping !== false
     })
   }
   function save(key, value) { persist() }
@@ -509,7 +512,7 @@ BarWidget {
           // that bin/dot-cursor.py makes for a 32 px pointer.
           Rectangle {
             id: cursorChip
-            width: parent.width - Style.space(40) - Style.space(34) - Style.space(8)
+            width: parent.width - Style.space(40) - Style.space(34) - Style.space(40) - Style.space(12)
             implicitHeight: Style.space(34)
             radius: Style.space(3)
             readonly property bool lit: root.dots && root.dots.cursor === true
@@ -587,6 +590,47 @@ BarWidget {
               cursorShape: Qt.PointingHandCursor
               acceptedButtons: Qt.LeftButton | Qt.RightButton
               onClicked: function(mouse) { root.stepCursorColor(mouse.button === Qt.RightButton ? -1 : 1) }
+              // Scroll up for the next color, down for the previous (a wheel notch or a
+              // trackpad swipe; swipes arrive in small pieces, so they add up to a step).
+              property real carry: 0
+              onWheel: function(wheel) {
+                carry += wheel.angleDelta.y
+                while (Math.abs(carry) >= 120) {
+                  root.stepCursorColor(carry > 0 ? 1 : -1)
+                  carry -= carry > 0 ? 120 : -120
+                }
+                wheel.accepted = true
+              }
+            }
+          }
+
+          // Ping: a resting pointer twinkles again every 7 seconds. Lit when on.
+          Rectangle {
+            id: pingChip
+            width: Style.space(40)
+            implicitHeight: Style.space(34)
+            radius: Style.space(3)
+            readonly property bool lit: root.dots && root.dots.ping !== false
+            color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
+              : (pingMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent")
+            border.width: 1
+            border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
+            Text {
+              anchors.centerIn: parent
+              text: "7s"
+              color: pingChip.lit ? root.accent : root.ink
+              opacity: pingChip.lit ? 1 : 0.6
+              font.family: root.face
+              font.pixelSize: Style.font.caption - 1
+              font.bold: pingChip.lit
+              font.letterSpacing: 1
+            }
+            MouseArea {
+              id: pingMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: if (root.dots) root.setDotsOption("ping", "setPing", !pingChip.lit)
             }
           }
         }

@@ -125,6 +125,8 @@ Item {
   property bool dotCursor: false
   // "" follows the dot color; otherwise a palette color name for the pointer.
   property string cursorColor: ""
+  // A resting pointer pings again every 7 s (so you can find it without moving it); off pings once.
+  property bool cursorPing: true
   readonly property string cursorHex: {
     var c = palette[cursorColor] ? palette[cursorColor] : dotColor
     return String(c).replace("#", "")
@@ -255,7 +257,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
-      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, border: root.dotBorder,
+      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.cursorPing, border: root.dotBorder,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -299,6 +301,7 @@ Item {
     function settings(): string { return root.settingsJson() }
     function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.2, 1, root.brightness); return root.settingsJson() }
     function setBorder(value: string): string { root.dotBorder = value === "on"; return root.settingsJson() }
+    function setPing(value: string): string { root.cursorPing = value === "on"; return root.settingsJson() }
     function setCursorColor(value: string): string {
       if (value === "match" || palette[value]) root.cursorColor = value === "match" ? "" : value
       return root.settingsJson()
@@ -338,10 +341,11 @@ Item {
       // a few seconds, the way they part when you move: out and back, eased in and
       // out, so you can tell where it is. Then the grid settles and stays still.
       readonly property real restFor: now - root.lastMove
-      readonly property bool pulsing: root.dotCursor && visible && restFor > 700 && restFor < 4700
+      readonly property real pingAge: root.cursorPing ? (restFor - 700) % 7000 : restFor - 700
+      readonly property bool pulsing: root.dotCursor && visible && restFor > 700 && pingAge < 4000
       readonly property real pulseNow: !pulsing ? 0
-        : 0.7 * Math.min(1, (restFor - 700) / 300) * Math.min(1, (4700 - restFor) / 500)
-            * (0.5 - 0.5 * Math.cos(2 * Math.PI * (restFor - 700) / 1800))
+        : 0.7 * Math.min(1, pingAge / 300) * Math.min(1, (4000 - pingAge) / 500)
+            * (0.5 - 0.5 * Math.cos(2 * Math.PI * pingAge / 1800))
       readonly property bool live: visible && (moving || trailing || pulsing || field.mouseK > 0.002
                                                || Math.abs(field.heat - field.heatTarget) > 0.002)
       // The border shows on the screen the focused window is on.
@@ -394,7 +398,7 @@ Item {
         property point mouse: win.local
         property real mouseK: win.now - root.lastMove < 700 ? 1 : 0
         property real pulse: win.pulseNow
-        property real pulseT: win.restFor / 1000
+        property real pulseT: win.pingAge / 1000
         // Bloom: once the mouse rests ~0.7 s, the dots around it light up in color.
         readonly property real heatTarget: win.now - root.lastMove > 700 ? 1 : 0
         property real heat: heatTarget

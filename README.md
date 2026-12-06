@@ -126,9 +126,12 @@ seconds, the way they part when you move, and a random few of them glow at a tim
 stays still. The pulse is drawn by the wallpaper, so you see it where the wallpaper shows (the
 gaps, and through see-through windows). Off, your normal pointer comes back at once.
 
+The **7s** chip beside it controls the ping: lit, a resting pointer twinkles again every seven
+seconds for as long as you leave it, so you can find it without moving it; off, it twinkles once.
+
 The swatch next to the switch sets the pointer's color. A ring of dots means "match my dots", so it
 follows whichever dot color you pick; click it to step through the colors for the pointer alone
-(right-click steps back). From the command line: `setCursorColor teal` or `setCursorColor match`.
+(right-click steps back). Scrolling over the swatch also steps: up for the next color, down for the previous. From the command line: `setCursorColor teal` or `setCursorColor match`.
 
 It works through `bin/dot-cursor.py`, which runs only while the switch is on. It writes one small
 cursor theme into your icon folder (`~/.local/share/icons/DotMatrice-Cursor-rest`), asks Hyprland
