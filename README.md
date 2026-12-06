@@ -62,7 +62,7 @@ Click the palette icon in the bar (the dots in your current color).
 <p align="center"><img src="panel-demo.webp" alt="The Dot Matrice panel switching colors: the dot clusters, the panel accent and the whole wallpaper change together" width="420"></p>
 
 The panel is a grid of small dot pictures, one per setting: dot color, spacing, brightness, dot
-shape, workspace colors, the dot pointer, pointer color, glow, ping, window border and window
+shape, dot size (small, medium or large), workspace colors, the dot pointer, pointer color, glow, ping, window border and window
 opacity. Click a picture to step it to its next value, right-click to step back, or scroll over it. Each
 picture changes to show its value (denser or wider dots, round or square, a line, dotted or no
 border, dimmer or brighter), and hovering one names it and its value. The lit dots glow, a change rebuilds the picture dot by

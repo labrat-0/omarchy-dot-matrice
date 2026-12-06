@@ -25,14 +25,15 @@ Item {
   readonly property bool themeActive: String(themeFile.text()).trim() === themeSlug
 
   // The dot color follows the selected theme background: each background is
-  // named for its color (01-white.png ... 14-dusk-blue.png). Omarchy replaces the
+  // named for its color (01-white.png ... 18-ash.png). Omarchy replaces the
   // `background` link when you switch, so watching its folder (no polling)
   // tells us to read the link again.
   readonly property var palette: ({
     "white": "#f4f4f5", "ice-blue": "#6fd0ff", "sage": "#8fe57a", "amber": "#ffb52e",
     "soft-violet": "#b19bff", "purple": "#a45cff", "rose": "#ff7ab8", "teal": "#2fe6d2",
     "mint": "#6dffc9", "coral": "#ff7a5c", "steel": "#8fb4e8", "red": "#ff4d5a",
-    "sand": "#e6c9a0", "dusk-blue": "#7f9bd6"
+    "sand": "#e6c9a0", "dusk-blue": "#7f9bd6", "butter": "#f2e18c", "cobalt": "#5b7cff",
+    "orchid": "#e07be0", "ash": "#a8a8b0"
   })
   property string backgroundPath: ""
   // The color comes from the theme background's file name (NN-<color>.png).
@@ -244,9 +245,12 @@ Item {
   // Master brightness, 0.2..1, applied after the grid/effect contrast, like a
   // backlight: lower dims everything while the trail stays as distinct.
   property real brightness: 1
-  // Grid strength and dot size: tuned defaults, adjustable over IPC for testing.
+  // Grid strength: a tuned default.
   readonly property real contrast: 7.0
-  readonly property real dotScale: 1.4
+  // Dot size: small pinpoints, medium (the original), or large LED-like dots.
+  property string dotSize: "medium"
+  readonly property var dotSizes: ({ "small": 1.0, "medium": 1.4, "large": 2.0 })
+  readonly property real dotScale: dotSizes[dotSize] || 1.4
   property real glowStrength: 0.5   // halo brightness (0 = off)
   // Grid density: fine (5 px), normal (7 px, the original), wide (10 px).
   property string density: "normal"
@@ -272,7 +276,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
-      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", border: root.dotBorder,
+      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", size: root.dotSize, border: root.dotBorder,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -335,6 +339,7 @@ Item {
     function setCursor(value: string): string { root.dotCursor = value === "on"; return root.settingsJson() }
     function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
     function setColor(name: string): string { return root.setColor(name) }
+    function setDotSize(name: string): string { if (root.dotSizes[name]) root.dotSize = name; return root.settingsJson() }
     function setDensity(name: string): string { if (root.densities[name]) root.density = name; return root.settingsJson() }
     function setWorkspaceColors(state: string): string { if (state === "on" || state === "off") root.workspaceColors = state === "on"; return root.settingsJson() }
   }
