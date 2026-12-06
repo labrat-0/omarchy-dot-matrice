@@ -242,18 +242,18 @@ BarWidget {
   // picture show where it is ("pick" lights the chosen one, "fill" lights up to
   // the level, starting empty when `empty` is set, "lamp" is one dot for on).
   readonly property var tiles: [
-    { k: "color",  name: "Color",            mark: "" },
-    { k: "space",  name: "Spacing",          mark: "pick", values: ["fine", "normal", "wide"] },
-    { k: "bright", name: "Brightness",       mark: "fill", values: [0.2, 0.4, 0.6, 0.8, 1] },
-    { k: "shape",  name: "Dot shape",        mark: "pick", values: [false, true], labels: ["Round", "Square"] },
-    { k: "work",   name: "Workspace colors", mark: "lamp", values: [false, true] },
-    { k: "cursor", name: "Dot pointer",      mark: "lamp", values: [false, true] },
-    { k: "ptr",    name: "Pointer color",    mark: "" },
+    { k: "color",  name: "Color", label: "COLOR",            mark: "" },
+    { k: "space",  name: "Spacing", label: "SPACING",          mark: "pick", values: ["fine", "normal", "wide"] },
+    { k: "bright", name: "Brightness", label: "BRIGHT",       mark: "fill", values: [0.2, 0.4, 0.6, 0.8, 1] },
+    { k: "shape",  name: "Dot shape", label: "SHAPE",        mark: "pick", values: [false, true], labels: ["Round", "Square"] },
+    { k: "work",   name: "Workspace colors", label: "SPACES", mark: "lamp", values: [false, true] },
+    { k: "cursor", name: "Dot pointer", label: "POINTER",      mark: "lamp", values: [false, true] },
+    { k: "ptr",    name: "Pointer color", label: "PTR COLOR",    mark: "" },
     // Glow strength runs 0.5 to 1.5 in the shader, shown as 0 to 100%; off is 0.
-    { k: "glow",   name: "Glow",             mark: "fill", empty: true, values: [0, 0.75, 1, 1.25, 1.5] },
-    { k: "ping",   name: "Ping",             mark: "pick", values: [0, 5, 7, 10] },
-    { k: "border", name: "Window border",    mark: "pick", values: ["normal", "dots", "none"], labels: ["Line", "Dots", "None"] },
-    { k: "opac",   name: "Window opacity",   mark: "fill", empty: true, values: [100, 90, 80, 70, 60, 50] }
+    { k: "glow",   name: "Glow", label: "GLOW",             mark: "fill", empty: true, values: [0, 0.75, 1, 1.25, 1.5] },
+    { k: "ping",   name: "Ping", label: "PING",             mark: "pick", values: [0, 5, 7, 10] },
+    { k: "border", name: "Window border", label: "BORDER",    mark: "pick", values: ["normal", "dots", "none"], labels: ["Line", "Dots", "None"] },
+    { k: "opac",   name: "Window opacity", label: "OPACITY",   mark: "fill", empty: true, values: [100, 90, 80, 70, 60, 50] }
   ]
   function tileFor(k) { for (var i = 0; i < tiles.length; i++) if (tiles[i].k === k) return tiles[i]; return null }
   function ready(k) { return k === "opac" ? fadeReady : dotsReady }
@@ -399,6 +399,7 @@ BarWidget {
   }
 
   readonly property real tileSize: Style.space(52)
+  readonly property real labelHeight: Style.space(15)
   readonly property real dotSize: Style.space(3.5)
   readonly property real dotGap: Style.space(1.05)
   readonly property real fineDot: Style.space(2.1)   // a dot in the pictures
@@ -464,7 +465,8 @@ BarWidget {
       Grid {
         id: tileGrid
         columns: 4
-        spacing: Style.space(5)
+        columnSpacing: Style.space(9)
+        rowSpacing: Style.space(4)
         Repeater {
           model: root.tiles
           Item {
@@ -477,7 +479,7 @@ BarWidget {
             readonly property string art: root.tileArt(k) || ""
             readonly property bool hot: area.containsMouse && ready
             width: root.tileSize
-            height: root.tileSize
+            height: root.tileSize + root.labelHeight
             opacity: ready ? 1 : 0.3
 
             // A change rebuilds the picture dot by dot: a scan front sweeps across,
@@ -497,7 +499,8 @@ BarWidget {
             NumberAnimation { id: scanAnim; target: tile; property: "scan"; from: 0; to: 1.1; duration: 260 }
 
             Corners {
-              anchors.fill: parent
+              width: parent.width
+              height: root.tileSize
               ink: root.accent
               lit: tile.hot ? 1 : 0.22
               Behavior on lit { NumberAnimation { duration: 140 } }
@@ -542,8 +545,7 @@ BarWidget {
             Row {
               spacing: Style.space(4)
               anchors.horizontalCenter: parent.horizontalCenter
-              anchors.bottom: parent.bottom
-              anchors.bottomMargin: Style.space(3)
+              y: root.tileSize - Style.space(3) - root.dotSize
               Repeater {
                 model: root.markCount(tile.modelData)
                 Rectangle {
@@ -555,6 +557,20 @@ BarWidget {
                   opacity: lit ? 1 : 0.18
                 }
               }
+            }
+            // One word under the tile, so it can be told apart without hovering.
+            Text {
+              anchors.horizontalCenter: parent.horizontalCenter
+              y: root.tileSize + Style.space(2)
+              width: parent.width + Style.space(8)
+              horizontalAlignment: Text.AlignHCenter
+              textFormat: Text.PlainText
+              font.family: root.face
+              font.pixelSize: Style.space(9)
+              font.letterSpacing: 0
+              color: tile.hot ? root.accent : root.ink
+              opacity: tile.hot ? 1 : 0.72
+              text: tile.modelData.label
             }
             MouseArea {
               id: area
@@ -577,7 +593,7 @@ BarWidget {
       // The readout: a status dot, then the hovered tile's name and value.
       Item {
         width: tileGrid.width
-        height: Style.space(16)
+        height: Style.space(20)
         readonly property string name: {
           for (var i = 0; i < root.tiles.length; i++)
             if (root.tiles[i].k === root.hoverKey) return root.tiles[i].name.toUpperCase()
@@ -599,18 +615,18 @@ BarWidget {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             font.family: root.face
-            font.pixelSize: Style.space(10)
-            font.letterSpacing: Style.space(1.5)
+            font.pixelSize: Style.space(12)
+            font.letterSpacing: Style.space(1)
             color: root.ink
-            opacity: 0.6
+            opacity: 0.9
             text: parent.parent.name
           }
           Text {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             font.family: root.face
-            font.pixelSize: Style.space(10)
-            font.letterSpacing: Style.space(1.5)
+            font.pixelSize: Style.space(12)
+            font.letterSpacing: Style.space(1)
             color: root.accent
             text: root.hoverKey === "" ? "" : root.valueText(root.hoverKey).toUpperCase()
           }
