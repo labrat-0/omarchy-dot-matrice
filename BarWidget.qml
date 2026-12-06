@@ -436,6 +436,20 @@ BarWidget {
     }
     return ""
   }
+  function rangeText(k) {
+    if (!keyReady(k)) return ""
+    switch (k) {
+    case "color": return paletteNames().length + " COLORS"
+    case "ptr": return "MATCH + " + paletteNames().length
+    case "space": return "3 STEPS"
+    case "border": return "3 MODES"
+    case "bright": return "20 - 100%"
+    case "glow": return "OFF - 100%"
+    case "opac": return "15 - 100%"
+    case "cursor": case "ping": case "work": case "newwin": return "ON / OFF"
+    }
+    return ""
+  }
   function hintText(k) {
     if (!keyReady(k)) return k === "opac" || k === "newwin" || k === "solid" ? "NEEDS OMAFADE" : "DOT MATRICE THEME OFF"
     if (k === "solid") return "CLICK: ALL SOLID"
@@ -613,6 +627,77 @@ BarWidget {
     }
   }
 
+  // A small live picture of the wallpaper with the current settings: the grid at its
+  // spacing, shape and brightness, a window with its border and opacity, and the pointer
+  // with its color, glow trail and twinkle. It is what the selected key changes.
+  component Scope: Canvas {
+    id: scope
+    property real phase: 0
+    readonly property string sig: JSON.stringify([root.dots, root.fade ? [root.fade.level, root.fade.opaque] : 0, root.borderMode,
+                                                  root.roundDots, root.accent.toString(), Math.round(phase * 10)])
+    onSigChanged: requestPaint()
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
+    Timer {
+      interval: 90; repeat: true
+      running: root.popupOpen && root.dots !== null && ["ping", "glow", "cursor", "ptr"].indexOf(root.selected) >= 0
+      onTriggered: scope.phase += 0.09
+    }
+    function rgba(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+    onPaint: {
+      var ctx = getContext("2d"), d = root.dots, w = width, h = height
+      ctx.clearRect(0, 0, w, h)
+      if (!d || w < 8 || h < 8) return
+      var pitch = { fine: 4, normal: 5.5, wide: 7.5 }[d.density] || 5.5
+      var tone = root.accent
+      var names = Object.keys(d.palette)
+      var other = Qt.color(d.palette[names[(names.indexOf(d.colorName) + 4) % names.length]])
+      var base = 0.16 + 0.5 * d.brightness
+      var wx = w * 0.1, wy = h * 0.16, ww = w * 0.5, wh = h * 0.66
+      var px = w * 0.74, py = h * 0.5
+      var dotR = Math.max(0.7, pitch * 0.2)
+      function dot(x, y, r, c, a) {
+        ctx.fillStyle = scope.rgba(c, Math.min(1, a))
+        if (root.roundDots) { ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill() }
+        else ctx.fillRect(x - r, y - r, r * 2, r * 2)
+      }
+      for (var y = pitch / 2; y < h; y += pitch)
+        for (var x = pitch / 2; x < w; x += pitch) {
+          var c = d.workspaceColors && x > w / 2 ? other : tone
+          var a = base, r = dotR
+          var near = Math.max(0, 1 - Math.hypot(x - px, y - py) / (pitch * 5))
+          if (d.cursor && near > 0) {
+            var tw = d.ping !== false ? Math.max(0, Math.sin(6.2832 * (scope.phase * 0.7 + ((x * 12.9 + y * 78.2) % 1)))) : 0.4
+            a += near * tw * (0.3 + d.glowStrength)
+            r *= 1 + 0.5 * near * tw
+          }
+          dot(x, y, r, c, a)
+        }
+      // glow trail behind the pointer
+      if (d.glowStrength > 0.01)
+        for (var i = 1; i <= 8; i++) dot(px - i * pitch, py + Math.sin(i + scope.phase) * 0.6, dotR * 1.4, tone, d.glowStrength * (1 - i / 9))
+      // the window: opacity hides the grid behind it, then the border
+      var level = root.fade ? (root.fade.opaque ? 1 : root.fade.level / 100) : 1
+      ctx.fillStyle = Qt.rgba(0.075, 0.08, 0.08, 0.15 + 0.8 * level)
+      ctx.fillRect(wx, wy, ww, wh)
+      if (root.borderMode === "normal") { ctx.strokeStyle = scope.rgba(tone, 0.7); ctx.lineWidth = 1; ctx.strokeRect(wx + 0.5, wy + 0.5, ww, wh) }
+      else if (root.borderMode === "dots") {
+        for (var bx = wx; bx <= wx + ww; bx += pitch) { dot(bx, wy, dotR * 1.5, tone, 1); dot(bx, wy + wh, dotR * 1.5, tone, 1) }
+        for (var by = wy; by <= wy + wh; by += pitch) { dot(wx, by, dotR * 1.5, tone, 1); dot(wx + ww, by, dotR * 1.5, tone, 1) }
+      }
+      // the pointer: a block with a crosshair, in its own color
+      if (d.cursor) {
+        var pc = d.cursorColor !== "" && d.palette[d.cursorColor] ? Qt.color(d.palette[d.cursorColor]) : tone
+        var g = pitch * 0.45
+        for (var u = -1; u <= 1; u++) for (var v = -1; v <= 1; v++) dot(px + u * g, py + v * g, dotR * 1.3, pc, 1)
+        for (var k = 2; k <= 4; k++) { dot(px + k * g, py, dotR, pc, 0.8); dot(px - k * g, py, dotR, pc, 0.8); dot(px, py + k * g, dotR, pc, 0.8); dot(px, py - k * g, dotR, pc, 0.8) }
+      }
+      // frame
+      ctx.strokeStyle = scope.rgba(tone, 0.35); ctx.lineWidth = 1
+      ctx.strokeRect(0.5, 0.5, w - 1, h - 1)
+    }
+  }
+
   PopupCard {
     id: popup
     anchorItem: root
@@ -656,8 +741,9 @@ BarWidget {
         x: Style.space(12); width: parent.width - Style.space(24)
         implicitHeight: unitColumn.implicitHeight + Style.space(20)
         color: root.bodyColor
-        border.width: 1; border.color: "#000"
+        border.width: 1; border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.4)
         DotGrid { anchors.fill: parent; pitch: Style.space(4); alpha: 0.09 }
+        Rectangle { anchors.fill: parent; anchors.margins: 3; color: "transparent"; border.width: 1; border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.12) }
 
         WheelHandler {
           acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -748,7 +834,7 @@ BarWidget {
                         readonly property bool ready: root.keyReady(def.k)
                         readonly property bool on: root.lit(def.k)
                         width: root.keyW; height: Style.space(46)
-                        color: keyMouse.containsMouse || chosen ? root.keyHover : root.keyColor
+                        color: chosen ? Qt.tint(root.keyHover, Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.1)) : (keyMouse.containsMouse ? root.keyHover : root.keyColor)
                         border.width: chosen ? 2 : 1; border.color: chosen ? root.accent : "#000"
                         opacity: ready ? 1 : 0.4
                         Rectangle {   // a switch's lamp
@@ -906,6 +992,12 @@ BarWidget {
                     text: root.bigText(root.selected)
                   }
 
+                  Scope {
+                    id: scope
+                    anchors.top: valueText.bottom; anchors.topMargin: Style.space(7)
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.bottom: opts.visible ? opts.top : hint.top; anchors.bottomMargin: Style.space(7)
+                  }
                   // Options: a short vertical list, the active one filled.
                   Column {
                     id: opts
@@ -939,6 +1031,12 @@ BarWidget {
                     id: hint
                     anchors.bottom: parent.bottom; width: parent.width; spacing: Style.space(2)
                     Text {
+                      width: parent.width
+                      textFormat: Text.PlainText; text: root.rangeText(root.selected)
+                      color: root.accent; opacity: 0.8; elide: Text.ElideRight
+                      font.family: root.face; font.pixelSize: Style.font.caption - 3; font.letterSpacing: 1
+                    }
+                    Text {
                       textFormat: Text.PlainText
                       text: {
                         var at = 0
@@ -955,6 +1053,19 @@ BarWidget {
                       color: root.accent; opacity: 0.55; elide: Text.ElideRight
                       font.family: root.face; font.pixelSize: Style.font.caption - 3
                     }
+                  }
+                }
+
+                // Corner brackets, like a targeting display.
+                Repeater {
+                  model: [[0, 0], [1, 0], [0, 1], [1, 1]]
+                  Item {
+                    required property var modelData
+                    x: modelData[0] === 0 ? Style.space(3) : parent.width - Style.space(3) - width
+                    y: modelData[1] === 0 ? Style.space(3) : parent.height - Style.space(3) - height
+                    width: Style.space(9); height: width
+                    Rectangle { width: parent.width; height: 1; color: root.accent; opacity: 0.8; y: modelData[1] === 0 ? 0 : parent.height - 1 }
+                    Rectangle { height: parent.height; width: 1; color: root.accent; opacity: 0.8; x: modelData[0] === 0 ? 0 : parent.width - 1 }
                   }
                 }
 
