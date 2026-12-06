@@ -14,7 +14,7 @@ import os, re, signal, struct, subprocess, sys, threading
 DEFAULT_COLOR = "f4f4f5"           # white
 RIM = (16, 16, 20)                  # the dark rim around every dot
 SIZES = (24, 32, 40, 48, 64, 80)    # cursor sizes written into the theme (64 and up for scaled screens)
-SET_SIZE = "40"                     # size asked of Hyprland
+SET_SIZE = "28"                     # size asked of Hyprland
 THEME = "DotMatrice-Cursor"
 VERSION = "8"
 
