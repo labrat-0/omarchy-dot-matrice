@@ -171,10 +171,7 @@ Item {
   }
 
   // `omarchy-shell io.github.labrat-0.dot-matrice status` for troubleshooting.
-  // Look settings, adjustable live (the OmaLook panel drives them over IPC).
-  // brightness: dot strength; glow: neon halo under the pointer (0 = off);
-  // waves: slow rolling waves (0 = still grid). Waves only run while Omarchy
-  // animations are on, and they make the wallpaper redraw continuously.
+  // Look settings, adjustable live (the panel drives them over IPC).
   // Master brightness, 0.2..1, applied after the grid/effect contrast, like a
   // backlight: lower dims everything while the trail stays as distinct.
   property real brightness: 1
@@ -183,7 +180,6 @@ Item {
   property real dotScale: 1.4
   property real glow: 0.25          // trail width
   property real glowStrength: 0.5   // halo brightness (0 = off)
-  property real waves: 0
   // Grid density: fine (5 px), normal (7 px, the original), wide (10 px).
   property string density: "normal"
   readonly property var densities: ({ "fine": 5, "normal": 7, "wide": 10 })
@@ -199,8 +195,6 @@ Item {
     return palette[keys[(start + n - 1) % keys.length]]
   }
 
-  readonly property bool animationsOn: Style.duration(1000) > 0
-  readonly property real wavesNow: animationsOn ? waves : 0
 
   function clampNumber(value, lo, hi, fallback) {
     var n = Number(value)
@@ -209,9 +203,9 @@ Item {
   }
 
   function settingsJson() {
-    return JSON.stringify({ brightness: root.brightness, glow: root.glow, glowStrength: root.glowStrength, waves: root.waves, density: root.density,
+    return JSON.stringify({ brightness: root.brightness, glow: root.glow, glowStrength: root.glowStrength, density: root.density,
       workspaceColors: root.workspaceColors, cursor: root.dotCursor,
-      animationsOn: root.animationsOn, color: root.colorName, colors: Object.keys(root.palette),
+      color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
 
@@ -258,7 +252,6 @@ Item {
     function setDotSize(value: string): string { root.dotScale = root.clampNumber(value, 0.5, 2.5, root.dotScale); return root.settingsJson() }
     function setCursor(value: string): string { root.dotCursor = value === "on"; return root.settingsJson() }
     function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
-    function setWaves(value: string): string { root.waves = root.clampNumber(value, 0, 1, root.waves); return root.settingsJson() }
     function setColor(name: string): string { root.setPreview(""); return root.setColor(name) }
     function setPreview(name: string): string { root.setPreview(name); return root.previewName || "off" }
     function setDensity(name: string): string { if (root.densities[name]) root.density = name; return root.settingsJson() }
@@ -288,7 +281,7 @@ Item {
       // Only the mouse moves the dots, so redraw only around mouse activity.
       // The trail needs frames until its last point has faded.
       readonly property bool trailing: root.trail.length > 0 && now - root.trail[root.trail.length - 1].t < root.trailMs
-      readonly property bool live: visible && (moving || trailing || root.wavesNow > 0.001 || field.mouseK > 0.002
+      readonly property bool live: visible && (moving || trailing || field.mouseK > 0.002
                                                || Math.abs(field.heat - field.heatTarget) > 0.002)
       readonly property point local: Qt.point(root.cursor.x - (modelData ? modelData.x : 0),
                                               root.cursor.y - (modelData ? modelData.y : 0))
@@ -326,15 +319,14 @@ Item {
         property size size: Qt.size(width, height)
         property point mouse: win.local
         property real mouseK: win.now - root.lastMove < 700 ? 1 : 0
-        // Waves (and the sway that comes with them) only when the waves setting
-        // is above zero and Omarchy animations are on; otherwise a still grid.
-        property real sway: root.wavesNow
-        property real waves: root.wavesNow
+        // A still, straight grid: the shader's sway and wave inputs stay at zero.
+        property real sway: 0
+        property real waves: 0
         // Bloom: once the mouse rests ~0.7 s, the dots around it light up in color.
         readonly property real heatTarget: win.now - root.lastMove > 700 ? 1 : 0
         property real heat: heatTarget
         // The cursor fades are the effect itself (dots settle back), cost nothing
-        // while the mouse is still, and so stay on even when Omarchy animations are off.
+        // while the mouse is still.
         Behavior on heat { NumberAnimation { duration: field.heat < 0.5 ? 900 : 300; easing.type: Easing.OutCubic } }
         property color tint: root.previewName === "" && root.workspaceColors && win.workspace
           ? root.colorForWorkspace(win.workspace.id) : root.dotColor

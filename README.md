@@ -21,8 +21,7 @@ with its own bar panel for colors, brightness, the cursor trail and, with
 
 A still, straight grid of soft dots covers the desktop. Move the mouse and the dots near the
 cursor step aside, and a slim streak of lit dots trails behind it and fades like smoke. Rest the pointer for a
-moment and the dots around it bloom into the theme's color. Nothing moves on its own unless you
-turn waves on.
+moment and the dots around it bloom into the theme's color. Nothing moves on its own.
 
 ![Dot Matrice: a slim neon trail of dots follows the cursor and fades like smoke, shown in teal and purple](demo.webp)
 
@@ -64,8 +63,7 @@ Click the palette icon in the bar (the dots in your current color).
 
 - **Dots:** colors as dot clusters (hover one to preview it on the wallpaper, click to keep
   it), density (fine, normal, wide), color per workspace, and sliders for brightness, the trail
-  glow and its size, and waves. The ANIMATIONS button switches Omarchy's animations, which waves
-  follow.
+  glow and its size.
 - **Window** (needs OmaFade): opacity of the focused window with presets, ALL to set every
   window and every new one to that level, BORDERLESS, and ALL SOLID. Video apps and sites always
   stay solid. Without OmaFade this section is greyed out.
@@ -85,7 +83,6 @@ Everything below can be changed live, from [the panel](#the-panel) or the comman
 | Trail glow | `0` (off) to `1` | `0.5` |
 | Trail width | `0` to `1` | `0.25` |
 | Density | `fine` (5 px), `normal` (7 px), `wide` (10 px) | `normal` |
-| Waves | `0` (still) to `1` | `0` |
 | Color per workspace | `on`, `off` | `off` |
 
 ```bash
@@ -94,7 +91,6 @@ omarchy-shell io.github.labrat-0.dot-matrice setBrightness 0.8
 omarchy-shell io.github.labrat-0.dot-matrice setGlowStrength 0.6
 omarchy-shell io.github.labrat-0.dot-matrice setGlow 0.25
 omarchy-shell io.github.labrat-0.dot-matrice setDensity wide
-omarchy-shell io.github.labrat-0.dot-matrice setWaves 0.4
 omarchy-shell io.github.labrat-0.dot-matrice setWorkspaceColors on
 omarchy-shell io.github.labrat-0.dot-matrice setColor teal      # switches the theme background
 ```
@@ -105,9 +101,6 @@ puts them back when the shell starts.
 
 **Brightness** works like a backlight for the wallpaper: the grid and the trail are dimmed
 together, so the trail stays just as distinct at any level.
-
-**Waves** follow Omarchy's animations setting (`omarchy toggle animations`): while animations
-are off they stay off. The cursor effects are not animations in that sense and always work.
 
 **Color per workspace** gives workspace 1 the theme's color, workspace 2 the next color in
 the palette, and so on; each monitor shows its own workspace's color.
@@ -127,7 +120,6 @@ needed. Turning it off, reloading the shell, or stopping the helper restores the
 
 It redraws at 30 fps only while the mouse is moving and for a moment after, then holds a still
 frame. The cursor position comes from Hyprland's own socket, so no process is spawned per frame.
-Waves are the exception: while they are above zero the wallpaper redraws continuously.
 
 ## Works with OmaFade
 

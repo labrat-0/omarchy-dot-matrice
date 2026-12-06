@@ -9,9 +9,9 @@ import qs.Ui
 // looks. It drives this plugin's wallpaper service and, when installed,
 // OmaFade, both over their IPC targets:
 //   Dot Matrice (io.github.labrat-0.dot-matrice)  color, density, brightness,
-//                                                 cursor glow, waves, color per workspace
+//                                                 cursor trail, color per workspace
 //   OmaFade     (io.github.labrat-0.omafade)      window opacity and borders
-// plus Omarchy's animations switch. Its only state is the dot settings, saved
+// Its only state is the dot settings, saved
 // in its own bar entry and pushed to the wallpaper when the panel first hears
 // from it. A missing plugin just grays out its section with a hint.
 BarWidget {
@@ -22,7 +22,7 @@ BarWidget {
   // is open and sends changes, the latest value per command, one at a time.
   readonly property string dotsId: "io.github.labrat-0.dot-matrice"
   readonly property string fadeId: "io.github.labrat-0.omafade"
-  property var dots: null      // { brightness, glow, waves, density, workspaceColors, animationsOn, colorName, palette, themeActive }
+  property var dots: null      // { brightness, glow, density, workspaceColors, colorName, palette, themeActive }
   property var fade: null      // { level, opaque, hasWindow, targetIsVideo, globalBorderless, classText }
   property bool popupOpen: false
   property bool pushedSaved: false
@@ -41,14 +41,14 @@ BarWidget {
     for (var k in d.palette) if (/^[a-z-]{1,24}$/.test(k) && /^#[0-9a-f]{6}$/i.test(String(d.palette[k]))) palette[k] = d.palette[k]
     var next = {
       brightness: num(d.brightness, 1, 0.2, 1), glow: num(d.glow, 0.25, 0, 1),
-      glowStrength: num(d.glowStrength, 0.35, 0, 1), waves: num(d.waves, 0, 0, 1),
+      glowStrength: num(d.glowStrength, 0.35, 0, 1),
       density: ["fine", "normal", "wide"].indexOf(d.density) >= 0 ? d.density : "normal",
       workspaceColors: d.workspaceColors === true, cursor: d.cursor === true,
-      animationsOn: d.animationsOn === true, themeActive: d.themeActive === true,
+      themeActive: d.themeActive === true,
       colorName: palette[d.color] ? d.color : "white", palette: palette
     }
     // Keep what the user is dragging; the reply may be from before the drag.
-    if (dots && pendingFor(dotsId)) { next.brightness = dots.brightness; next.glow = dots.glow; next.glowStrength = dots.glowStrength; next.waves = dots.waves; next.density = dots.density }
+    if (dots && pendingFor(dotsId)) { next.brightness = dots.brightness; next.glow = dots.glow; next.glowStrength = dots.glowStrength; next.density = dots.density }
     var first = dots === null
     dots = next
     if (first) pushSaved()
@@ -98,8 +98,7 @@ BarWidget {
   function setDots(key, value) {
     if (!dots) return
     var copy = Object.assign({}, dots); copy[key] = value; dots = copy
-    var method = key === "brightness" ? "setBrightness" : key === "glow" ? "setGlow"
-      : key === "glowStrength" ? "setGlowStrength" : "setWaves"
+    var method = key === "brightness" ? "setBrightness" : key === "glow" ? "setGlow" : "setGlowStrength"
     send(dotsId, method, Math.round(value * 100) / 100)
   }
   function setDensity(name) {
@@ -133,7 +132,6 @@ BarWidget {
     setDots("brightness", savedNumber("dotBrightness", 1, 0.2, 1))
     setDots("glow", savedNumber("dotGlow", 0.25, 0, 1))
     setDots("glowStrength", savedNumber("dotGlowStrength", 0.5, 0, 1))
-    setDots("waves", savedNumber("dotWaves", 0, 0, 1))
     var density = String(setting("dotDensity", "normal"))
     if (density !== "normal") setDensity(density)
     if (setting("dotWorkspaceColors", false) === true) setDotsOption("workspaceColors", "setWorkspaceColors", true)
@@ -148,7 +146,6 @@ BarWidget {
       dotBrightness: Math.round(dots.brightness * 100) / 100,
       dotGlow: Math.round(dots.glow * 100) / 100,
       dotGlowStrength: Math.round(dots.glowStrength * 100) / 100,
-      dotWaves: Math.round(dots.waves * 100) / 100,
       dotDensity: dots.density,
       dotWorkspaceColors: dots.workspaceColors === true,
       dotCursor: dots.cursor === true
@@ -269,14 +266,6 @@ BarWidget {
     onPressed: function(buttonCode) { root.toggle() }
   }
 
-  // Omarchy's own animations switch (Hyprland animations, blur, shadows).
-  // Waves follow it; the button saves opening a terminal.
-  function toggleAnimations() {
-    if (!dots) return
-    var on = !dots.animationsOn
-    Quickshell.execDetached(["omarchy", "toggle", "animations", on ? "on" : "off"])
-    var c = Object.assign({}, dots); c.animationsOn = on; dots = c
-  }
 
   readonly property real labelWidth: Style.space(52)
   readonly property real valueWidth: Style.space(34)
@@ -511,31 +500,6 @@ BarWidget {
             onRightClicked: { root.setDots("glow", 0.25); root.persist() }
           }
         }
-        SliderRow {
-          label: "WAVES"
-          valueText: !root.dots || !root.dots.animationsOn ? "--"
-            : (Math.round(wavesSlider.liveValue) === 0 ? "OFF" : Math.round(wavesSlider.liveValue) + "%")
-          LookSlider {
-            id: wavesSlider
-            anchors.fill: parent
-            color: root.accent
-            enabled: root.dots && root.dots.animationsOn
-            opacity: enabled ? 1 : 0.3
-            minimum: 0; maximum: 100; step: 5
-            value: root.dots ? Math.round(root.dots.waves * 100) : 0
-            onMoved: function(v) { root.setDots("waves", v / 100) }
-            onReleased: function(v) { root.setDots("waves", v / 100); root.save("dotWaves", v / 100) }
-            onRightClicked: { root.setDots("waves", 0); root.save("dotWaves", 0) }
-          }
-        }
-      }
-
-      Chip {
-        width: parent.width
-        visible: root.dots !== null
-        text: "ANIMATIONS  " + (root.dots && root.dots.animationsOn ? "ON" : "OFF")
-        lit: root.dots && root.dots.animationsOn
-        onClicked: root.toggleAnimations()
       }
 
       GlowLine {}

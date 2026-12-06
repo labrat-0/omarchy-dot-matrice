@@ -24,7 +24,6 @@
       "dotBrightness": 1,
       "dotGlowStrength": 0.5,
       "dotGlow": 0.25,
-      "dotWaves": 0,
       "dotDensity": "normal",
       "dotWorkspaceColors": false
     }
