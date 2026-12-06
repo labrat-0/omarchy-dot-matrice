@@ -9,14 +9,14 @@ It writes one cursor theme into the user's icon folder (DotMatrice-Cursor-rest),
 to use it, and then just waits. It never polls, and never switches pointers while it runs, so
 Hyprland can keep the pointer hidden while you type.
 """
-import os, re, signal, struct, subprocess, sys, threading
+import math, os, re, signal, struct, subprocess, sys, threading
 
 DEFAULT_COLOR = "f4f4f5"           # white
 RIM = (16, 16, 20)                  # the dark rim around every dot
 SIZES = (24, 32, 40, 48, 64, 80)    # cursor sizes written into the theme (64 and up for scaled screens)
 SET_SIZE = "28"                     # size asked of Hyprland
 THEME = "DotMatrice-Cursor"
-VERSION = "8"
+VERSION = "9"
 
 
 def icons_dir():
@@ -24,22 +24,57 @@ def icons_dir():
     return os.path.join(base, "icons")
 
 
+def center(size):
+    """The middle of the click pixel (the hotspot is pixel size // 2)."""
+    return size // 2 + 0.5
+
+
 def dots(size):
-    """(x, y, brightness, radius, id) for the block and the crosshair arms."""
-    c = (size - 1) / 2.0
-    sp = size * 0.075
-    out = []
-    r = max(0.9, size * 0.04)
-    for gy in (-1, 0, 1):
-        for gx in (-1, 0, 1):
-            out.append((c + gx * sp, c + gy * sp, 1.0, r, (gx, gy)))
-    ar, k = max(0.6, size * 0.028), 2
-    while k * sp / size <= 0.34:
-        d = k * sp
+    """The pointer: one precise center dot, a small gap, then crosshair arms of dots."""
+    c, sp = center(size), size * 0.075
+    out = [(c, c, 1.0, max(1.0, size * 0.05), "c")]
+    ar, d = max(0.6, size * 0.028), size * 0.2
+    while d <= size * 0.36:
         for i, (dx, dy) in enumerate(((d, 0), (-d, 0), (0, d), (0, -d))):
-            out.append((c + dx, c + dy, 0.85, ar, (k, i)))
-        k += 1
+            out.append((c + dx, c + dy, 0.9, ar, (d, i)))
+        d += sp
     return out
+
+
+def text_dots(size):
+    """Over text: a slim upright beam of dots with short serifs, the middle dot on the hotspot."""
+    c, sp = center(size), size * 0.075
+    r = max(0.6, size * 0.03)
+    out, k = [], 0
+    while k * sp <= size * 0.3:
+        for y in ({c + k * sp, c - k * sp}):
+            out.append((c, y, 1.0, r, ("b", y)))
+        k += 1
+    top, bottom = c - (k - 1) * sp, c + (k - 1) * sp
+    for y in (top, bottom):
+        for dx in (-sp, sp):
+            out.append((c + dx, y, 0.9, r * 0.9, ("s", y, dx)))
+    return out
+
+
+def link_dots(size):
+    """Over links: the pointer with a ring of dots around its center: something to click."""
+    c = center(size)
+    ring, r = size * 0.13, max(0.5, size * 0.022)
+    out = dots(size)
+    for i in range(12):
+        a = i / 12 * 2 * math.pi
+        out.append((c + math.cos(a) * ring, c + math.sin(a) * ring, 0.85, r, ("r", i)))
+    return out
+
+
+# Which picture each pointer name gets. Anything else (resize arrows, wait, ...) comes from
+# the normal theme, through Inherits.
+SHAPES = {
+    "default": dots, "left_ptr": dots, "arrow": dots, "top_left_arrow": dots,
+    "text": text_dots, "xterm": text_dots, "ibeam": text_dots,
+    "pointer": link_dots, "hand1": link_dots, "hand2": link_dots, "pointing_hand": link_dots,
+}
 
 
 def coverage(px, py, cx, cy, r):
@@ -98,21 +133,21 @@ def write_cursor(path, images):
         f.write(b"Xcur" + struct.pack("<III", 16, 0x00010000, len(blobs)) + toc + body)
 
 
-def write_theme(name, hexcolor, images):
-    theme_dir = os.path.join(icons_dir(), name)
-    os.makedirs(os.path.join(theme_dir, "cursors"), exist_ok=True)
-    for shape in ("default", "pointer", "text"):
-        write_cursor(os.path.join(theme_dir, "cursors", shape), images)
-    with open(os.path.join(theme_dir, "index.theme"), "w") as f:
-        f.write(f"[Icon Theme]\nName={name}\nComment=Dot Matrice pointer\nVersion={VERSION}-{hexcolor}\n")
-
-
 def generate(hexcolor):
-    index = os.path.join(icons_dir(), f"{THEME}-rest", "index.theme")
-    if os.path.exists(index) and f"Version={VERSION}-{hexcolor}" in open(index).read():
+    theme_dir = os.path.join(icons_dir(), f"{THEME}-rest")
+    index = os.path.join(theme_dir, "index.theme")
+    stamp = f"Version={VERSION}-{hexcolor}"
+    if os.path.exists(index) and stamp in open(index).read():
         return
     color = tuple(int(hexcolor[i:i + 2], 16) for i in (0, 2, 4))
-    write_theme(f"{THEME}-rest", hexcolor, [(s, render(s, dots(s), color), 0) for s in SIZES])
+    os.makedirs(os.path.join(theme_dir, "cursors"), exist_ok=True)
+    pictures = {}
+    for name, shape in SHAPES.items():
+        if shape not in pictures:
+            pictures[shape] = [(s, render(s, shape(s), color), 0) for s in SIZES]
+        write_cursor(os.path.join(theme_dir, "cursors", name), pictures[shape])
+    with open(index, "w") as f:
+        f.write(f"[Icon Theme]\nName={THEME}-rest\nComment=Dot Matrice pointer\nInherits=default\n{stamp}\n")
 
 
 def setcursor(name, size):

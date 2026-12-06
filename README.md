@@ -124,8 +124,10 @@ plain border stays.
 
 ## Dot pointer
 
-The Dot pointer tile turns your pointer into a small block of dots with a crosshair. Every dot has
-a thin dark rim, so it shows on white pages as well as dark ones. It is one still picture, so it
+The Dot pointer tile turns your pointer into dots: a crosshair of dots around one precise center
+dot, a slim beam of dots over text, and the crosshair with a ring of dots over links. Every dot has
+a thin dark rim, so it shows on white pages as well as dark ones. Other pointers (resize arrows,
+busy) stay your normal ones. It is one still picture, so it
 never flickers and Hyprland can hide it while you type. When you stop moving, the dots of the
 wallpaper around it breathe and glow where the wallpaper shows. Off, your normal pointer comes back.
 
