@@ -122,11 +122,11 @@ plain border stays.
 
 ## Dot pointer
 
-The CURSOR switch in the panel turns your pointer into a small block of dots with a crosshair.
-When you stop moving it, the dots of the wallpaper around it breathe out and back for about four
-seconds, the way they part when you move, and a random few of them glow at a time, so you can tell where it is; then the grid settles and
-stays still. The pulse is drawn by the wallpaper, so you see it where the wallpaper shows (the
-gaps, and through see-through windows). Off, your normal pointer comes back at once.
+The Dot pointer tile turns your pointer into a small block of dots with a crosshair. Every dot has
+a thin dark rim, so it shows on white pages as well as dark ones. When you stop moving it, the
+pointer pings: its own dots and a few sparks around it twinkle, so you can find it over any window,
+and the dots of the wallpaper around it breathe and glow where the wallpaper shows. Move it and it
+settles at once. Off, your normal pointer comes back.
 
 The Ping tile sets how often a resting pointer twinkles, so you can find it without moving it:
 every 5, 7 or 10 seconds for as long as you leave it, or off.
@@ -135,9 +135,10 @@ The swatch next to the switch sets the pointer's color. A ring of dots means "ma
 follows whichever dot color you pick; click it to step through the colors for the pointer alone
 (right-click steps back). Scrolling over the swatch also steps: up for the next color, down for the previous. From the command line: `setCursorColor teal` or `setCursorColor match`.
 
-It works through `bin/dot-cursor.py`, which runs only while the switch is on. It writes one small
-cursor theme into your icon folder (`~/.local/share/icons/DotMatrice-Cursor-rest`), asks Hyprland
-to use it, and then just waits. Turning it off, reloading the shell, or stopping the helper puts
+It works through `bin/dot-cursor.py`, which runs only while the switch is on. It writes two small
+cursor themes into your icon folder (`~/.local/share/icons/DotMatrice-Cursor-rest` and
+`DotMatrice-Cursor-ping`, the twinkling one), asks Hyprland to use them, and then just waits: the
+wallpaper tells it on a pipe when a ping starts and ends, so it never polls. Turning it off, reloading the shell, or stopping the helper puts
 the default pointer back.
 
 ## Performance

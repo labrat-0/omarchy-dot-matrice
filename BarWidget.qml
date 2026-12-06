@@ -307,13 +307,30 @@ BarWidget {
     bar: root.bar
     iconComponent: Component {
       Item {
-        Text {
-          textFormat: Text.PlainText
+        // The OmaDots mark: a round halftone, one big dot made of dots.
+        Canvas {
+          id: mark
           anchors.centerIn: parent
-          text: "󰏘"
-          color: root.dotsReady ? root.dotHex : root.barInk
-          font.family: root.face
-          font.pixelSize: Style.space(15)
+          // Painted at the screen's real resolution, then shown at logical size, so it stays sharp.
+          readonly property real ratio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+          width: Math.round(Style.space(17) * ratio); height: width
+          scale: 1 / ratio
+          readonly property string sig: String(root.dotsReady ? root.dotHex : root.barInk) + root.roundDots
+          onSigChanged: requestPaint()
+          onPaint: {
+            var ctx = getContext("2d"), n = 5, cell = width / n
+            ctx.reset()
+            ctx.fillStyle = root.dotsReady ? root.dotHex : root.barInk
+            for (var i = 0; i < n * n; i++) {
+              var r = cell * 0.5 * Number(root.logoLevels.charAt(i)) / 9
+              if (r <= 0) continue
+              var cx = (i % n + 0.5) * cell, cy = (Math.floor(i / n) + 0.5) * cell
+              ctx.beginPath()
+              if (root.roundDots) ctx.arc(cx, cy, r, 0, 2 * Math.PI)
+              else ctx.rect(cx - r, cy - r, 2 * r, 2 * r)
+              ctx.fill()
+            }
+          }
         }
       }
     }
@@ -324,6 +341,8 @@ BarWidget {
 
 
   readonly property color accent: dotsReady ? dotHex : ink
+  // The mark's 5x5 dots, each 0 (none) to 9 (a full dot): biggest in the middle.
+  readonly property string logoLevels: "0444046764479744676404440"
 
   // ------------------------------------------------------------------ board
   // A grid of tiles, one per setting, each a small picture of 13x13 dots. Click a tile

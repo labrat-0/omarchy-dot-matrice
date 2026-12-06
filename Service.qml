@@ -140,7 +140,20 @@ Item {
   Process {
     id: cursorProc
     command: ["python3", "-I", root.cursorHelper, "run", root.cursorHex]
-    onRunningChanged: if (!running) restoreCursor.running = true
+    stdinEnabled: true
+    onRunningChanged: {
+      if (!running) { restoreCursor.running = true; root.cursorTwinkling = false }
+      else if (root.cursorTwinkling) write("ping\n")
+    }
+  }
+  // While a resting pointer pings, the pointer itself twinkles too (the helper
+  // switches to its twinkling theme), so it shows over windows, not only on the
+  // wallpaper. Every screen reports; the first change wins.
+  property bool cursorTwinkling: false
+  function noteTwinkle(on) {
+    if (on === cursorTwinkling) return
+    cursorTwinkling = on
+    if (cursorProc.running) cursorProc.write(on ? "ping\n" : "rest\n")
   }
   // Start and stop with the switch; a new color restarts it, after the old one
   // has put the default pointer back, so it redraws in the new color.
@@ -357,6 +370,7 @@ Item {
       readonly property real pingLength: Math.min(4000, root.pingEvery * 1000 - 1500)
       readonly property real pingAge: root.pingEvery > 0 ? (restFor - 700) % (root.pingEvery * 1000) : 0
       readonly property bool pulsing: root.dotCursor && root.pingEvery > 0 && visible && restFor > 700 && pingAge < pingLength
+      onPulsingChanged: root.noteTwinkle(pulsing)
       readonly property real pulseNow: !pulsing ? 0
         : 0.7 * Math.min(1, pingAge / 300) * Math.min(1, (pingLength - pingAge) / 500)
             * (0.5 - 0.5 * Math.cos(2 * Math.PI * pingAge / 1800))
