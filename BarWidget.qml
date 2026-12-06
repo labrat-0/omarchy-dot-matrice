@@ -118,14 +118,27 @@ BarWidget {
     send(dotsId, method, arg)
     persist()
   }
-  // The dot border replaces Hyprland's own border, so turning it on turns the
-  // native one off (and back on when it is switched off), through OmaFade when
-  // that is installed. Without OmaFade the native border simply stays.
-  function setDotBorder(on) {
-    if (!dots) return
-    setDotsOption("border", "setBorder", on)
-    if (fade && fade.globalBorderless !== on) toggleBorderless()
+  // Window borders: "normal" is Hyprland's own, "dots" is the dot border
+  // (which replaces the native one), "none" has no border at all. The native
+  // border is switched through OmaFade; without it only the dots can change.
+  readonly property string borderMode: dots && dots.border === true ? "dots"
+    : (fade && fade.globalBorderless ? "none" : "normal")
+  function setBorderMode(mode) {
+    if (!dots || ["normal", "dots", "none"].indexOf(mode) < 0) return
+    setDotsOption("border", "setBorder", mode === "dots")
+    nativeHidden = mode === "none" || mode === "dots"
+    applyNative()
   }
+  // The native border is a toggle on the other side, so changes are applied one
+  // at a time: if one is still settling, the latest wish waits for it.
+  property bool nativeHidden: false
+  function applyNative() {
+    if (!fade) return
+    var wait = borderHoldUntil - Date.now()
+    if (wait > 0) { nativeWait.interval = wait + 50; nativeWait.restart(); return }
+    if (fade.globalBorderless !== nativeHidden) toggleBorderless()
+  }
+  Timer { id: nativeWait; repeat: false; onTriggered: root.applyNative() }
   property real borderHoldUntil: 0
   function toggleBorderless() {
     if (!fade || Date.now() < borderHoldUntil) return   // one toggle at a time
@@ -413,14 +426,14 @@ BarWidget {
           onPicked: function(name) { root.setDensity(name) }
         }
 
-        // Three switches side by side; each lights up when on, so no ON/OFF text.
+        // Two switches side by side; each lights up when on, so no ON/OFF text.
         Row {
           width: parent.width
           spacing: Style.space(4)
 
           Chip {
-            width: (parent.width - Style.space(8)) / 3
-            text: "WORKSPACE"
+            width: (parent.width - Style.space(4)) / 2
+            text: "PER WORKSPACE"
             lit: root.dots && root.dots.workspaceColors
             onClicked: if (root.dots) root.setDotsOption("workspaceColors", "setWorkspaceColors", !root.dots.workspaceColors)
           }
@@ -428,7 +441,7 @@ BarWidget {
           // The dot pointer, with a little picture of it.
           Rectangle {
             id: cursorChip
-            width: (parent.width - Style.space(8)) / 3
+            width: (parent.width - Style.space(4)) / 2
             implicitHeight: Style.space(20)
             radius: Style.space(3)
             readonly property bool lit: root.dots && root.dots.cursor === true
@@ -472,53 +485,13 @@ BarWidget {
               onClicked: if (root.dots) root.setDotsOption("cursor", "setCursor", !cursorChip.lit)
             }
           }
+        }
 
-          // The dot border: the grid lights up around the focused window.
-          Rectangle {
-            id: borderChip
-            width: (parent.width - Style.space(8)) / 3
-            implicitHeight: Style.space(20)
-            radius: Style.space(3)
-            readonly property bool lit: root.dots && root.dots.border === true
-            color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13) : "transparent"
-            border.width: 1
-            border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
-            Row {
-              anchors.centerIn: parent
-              spacing: Style.space(6)
-              Grid {
-                columns: 7
-                spacing: 1
-                anchors.verticalCenter: parent.verticalCenter
-                Repeater {
-                  model: 49
-                  Rectangle {
-                    readonly property int ci: index % 7
-                    readonly property int cj: Math.floor(index / 7)
-                    readonly property bool frame: ci === 0 || ci === 6 || cj === 0 || cj === 6
-                    width: 2; height: 2; radius: 1
-                    color: borderChip.lit ? root.accent : root.ink
-                    opacity: frame ? 1 : 0
-                  }
-                }
-              }
-              Text {
-                anchors.verticalCenter: parent.verticalCenter
-                textFormat: Text.PlainText
-                text: "BORDER"
-                color: borderChip.lit ? root.accent : root.ink
-                font.family: root.face
-                font.pixelSize: Style.font.caption - 1
-                font.letterSpacing: 1
-                font.bold: borderChip.lit
-              }
-            }
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.setDotBorder(!borderChip.lit)
-            }
-          }
+        // Window borders: Hyprland's own, the dot border, or none at all.
+        Segmented {
+          options: ["normal", "dots", "none"]
+          current: root.borderMode
+          onPicked: function(name) { root.setBorderMode(name) }
         }
 
         SliderRow {

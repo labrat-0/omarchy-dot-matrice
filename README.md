@@ -103,15 +103,20 @@ together, so the trail stays just as distinct at any level.
 **Color per workspace** gives workspace 1 the theme's color, workspace 2 the next color in
 the palette, and so on; each monitor shows its own workspace's color.
 
-## Dot border
+## Window borders
 
-The BORDER switch replaces the window border with one made of dots: the single row of grid dots
-just outside the focused window lights up in your dot color, rounded at the corners, and eases
-across to the next window when focus moves. Turning it on switches Hyprland's own border off (and
-back on when you turn it off) through OmaFade; without OmaFade installed the plain border stays.
-It is drawn by the wallpaper, so it shows in the gaps between windows and through see-through
-windows, not over a fullscreen window or an opaque one. It asks Hyprland where the focused window
-is about 12 times a second, only while the switch is on.
+One control picks the border: NORMAL (Hyprland's own), DOTS, or NONE.
+
+DOTS replaces the window border with one made of dots: the single row of grid dots just outside
+the focused window lights up in your dot color, a little brighter than the grid, rounded at the
+corners, and it eases across to the next window when focus moves. It is drawn by the wallpaper, so
+it shows in the gaps between windows and through see-through windows, not over a fullscreen window
+or an opaque one. It asks Hyprland where the focused window is about 12 times a second, only while
+DOTS is selected.
+
+Hyprland's own border is switched through [OmaFade](https://github.com/labrat-0/omarchy-omafade)
+(off for DOTS and NONE, on for NORMAL). Without OmaFade installed, only the dots change and the
+plain border stays.
 
 ## Dot pointer
 
