@@ -61,8 +61,9 @@ Click the palette icon in the bar (the dots in your current color).
 
 <p align="center"><img src="panel-demo.webp" alt="The Dot Matrice panel switching colors: the dot clusters, the panel accent and the whole wallpaper change together" width="420"></p>
 
-The panel is one small instrument board: a screen on top that reads out whatever you point at,
-a ruler under it, and twelve keys in three channels.
+The panel is one small instrument board: twelve keys in three channels on the left, and a tall
+dot-matrix screen on the right that reads out whatever key you point at, with a vertical meter of
+dots rising to its value.
 
 - **CH-A dots:** COLOR (hover a chip on the screen to preview it on the wallpaper, click to
   keep it), WORK (color per workspace), SPACE (fine, normal, wide), BRIGHT.

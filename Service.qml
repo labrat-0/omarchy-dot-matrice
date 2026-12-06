@@ -267,11 +267,12 @@ Item {
     var m = /\/\d+-([a-z-]+)\.[a-z]+$/.exec(backgroundPath)
     return m && palette[m[1]] ? m[1] : "white"
   }
+  property string queuedColor: ""
   property string pendingColor: ""
   function setColor(name) {
     name = String(name || "")
     if (!palette[name] || !root.themeActive) return "no"
-    if (findBackground.running) return "busy"
+    if (findBackground.running) { root.queuedColor = name; return "ok" }   // the latest wish runs next
     root.pendingColor = name
     findBackground.command = ["/usr/bin/find", "-L", root.stateDir + "/theme/backgrounds", "-maxdepth", "1",
                               "-type", "f", "-regextype", "posix-extended",
@@ -282,6 +283,7 @@ Item {
   Process {
     id: findBackground
     clearEnvironment: true
+    onExited: if (root.queuedColor !== "") { var next = root.queuedColor; root.queuedColor = ""; root.setColor(next) }
     stdout: StdioCollector {
       id: foundOut
       onStreamFinished: {
