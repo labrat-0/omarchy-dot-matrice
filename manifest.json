@@ -23,7 +23,6 @@
     "defaults": {
       "dotBrightness": 1,
       "dotGlowStrength": 0.5,
-      "dotGlow": 0.25,
       "dotDensity": "normal",
       "dotWorkspaceColors": false
     }

@@ -176,9 +176,8 @@ Item {
   // backlight: lower dims everything while the trail stays as distinct.
   property real brightness: 1
   // Grid strength and dot size: tuned defaults, adjustable over IPC for testing.
-  property real contrast: 7.0
-  property real dotScale: 1.4
-  property real glow: 0.25          // trail width
+  readonly property real contrast: 7.0
+  readonly property real dotScale: 1.4
   property real glowStrength: 0.5   // halo brightness (0 = off)
   // Grid density: fine (5 px), normal (7 px, the original), wide (10 px).
   property string density: "normal"
@@ -203,7 +202,7 @@ Item {
   }
 
   function settingsJson() {
-    return JSON.stringify({ brightness: root.brightness, glow: root.glow, glowStrength: root.glowStrength, density: root.density,
+    return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
       workspaceColors: root.workspaceColors, cursor: root.dotCursor,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
@@ -247,9 +246,6 @@ Item {
     }
     function settings(): string { return root.settingsJson() }
     function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.2, 1, root.brightness); return root.settingsJson() }
-    function setGlow(value: string): string { root.glow = root.clampNumber(value, 0, 1, root.glow); return root.settingsJson() }
-    function setContrast(value: string): string { root.contrast = root.clampNumber(value, 1, 12, root.contrast); return root.settingsJson() }
-    function setDotSize(value: string): string { root.dotScale = root.clampNumber(value, 0.5, 2.5, root.dotScale); return root.settingsJson() }
     function setCursor(value: string): string { root.dotCursor = value === "on"; return root.settingsJson() }
     function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
     function setColor(name: string): string { root.setPreview(""); return root.setColor(name) }
@@ -292,7 +288,6 @@ Item {
         property real intensity: root.contrast
         property real level: root.brightness
         property real dotScale: root.dotScale
-        property real glow: root.glow
         property real glowStrength: root.glowStrength
         // Trail points in this screen's coordinates, and their ages (0..1).
         function tp(i) {
@@ -314,14 +309,10 @@ Item {
         property vector4d age4567: Qt.vector4d(ta(4), ta(5), ta(6), ta(7))
         property vector4d age89AB: Qt.vector4d(ta(8), ta(9), ta(10), ta(11))
         property real spacing: root.spacing
-        property real time: 0
         property real dpr: win.modelData && win.modelData.devicePixelRatio > 0 ? win.modelData.devicePixelRatio : 1
         property size size: Qt.size(width, height)
         property point mouse: win.local
         property real mouseK: win.now - root.lastMove < 700 ? 1 : 0
-        // A still, straight grid: the shader's sway and wave inputs stay at zero.
-        property real sway: 0
-        property real waves: 0
         // Bloom: once the mouse rests ~0.7 s, the dots around it light up in color.
         readonly property real heatTarget: win.now - root.lastMove > 700 ? 1 : 0
         property real heat: heatTarget
@@ -345,7 +336,6 @@ Item {
         onTriggered: {
           var now = Date.now()
           win.now = now
-          field.time = (field.time + Math.min(0.1, (now - last) / 1000)) % 3600
           last = now
         }
       }

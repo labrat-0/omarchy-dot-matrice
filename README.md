@@ -63,7 +63,7 @@ Click the palette icon in the bar (the dots in your current color).
 
 - **Dots:** colors as dot clusters (hover one to preview it on the wallpaper, click to keep
   it), density (fine, normal, wide), color per workspace, and sliders for brightness, the trail
-  glow and its size.
+  glow.
 - **Window** (needs OmaFade): opacity of the focused window with presets, ALL to set every
   window and every new one to that level, BORDERLESS, and ALL SOLID. Video apps and sites always
   stay solid. Without OmaFade this section is greyed out.
@@ -81,7 +81,6 @@ Everything below can be changed live, from [the panel](#the-panel) or the comman
 |---|---|---|
 | Brightness | `0.2` to `1` | `1` |
 | Trail glow | `0` (off) to `1` | `0.5` |
-| Trail width | `0` to `1` | `0.25` |
 | Density | `fine` (5 px), `normal` (7 px), `wide` (10 px) | `normal` |
 | Color per workspace | `on`, `off` | `off` |
 
@@ -89,7 +88,6 @@ Everything below can be changed live, from [the panel](#the-panel) or the comman
 omarchy-shell io.github.labrat-0.dot-matrice settings          # all of the above, as JSON
 omarchy-shell io.github.labrat-0.dot-matrice setBrightness 0.8
 omarchy-shell io.github.labrat-0.dot-matrice setGlowStrength 0.6
-omarchy-shell io.github.labrat-0.dot-matrice setGlow 0.25
 omarchy-shell io.github.labrat-0.dot-matrice setDensity wide
 omarchy-shell io.github.labrat-0.dot-matrice setWorkspaceColors on
 omarchy-shell io.github.labrat-0.dot-matrice setColor teal      # switches the theme background

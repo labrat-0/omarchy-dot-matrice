@@ -3,11 +3,10 @@
 // Dot field: the background of mickdonahue.io, the author's own site (js/fx.js,
 // the dots-gl grid; same author, MIT like this repository),
 // ported to a fragment shader for Omarchy panels. A regular grid of soft
-// monochrome dots, 7 px apart (in logical px), very dim, with three slow waves
-// crossing it from different directions: where they meet the dots brighten,
-// every dot sways a few px, and each one breathes slightly. Like the site, the
-// pointer brightens the dots near it and pushes them out of its way (scaled
-// down for a panel). The site's ripples and card frames are left out.
+// monochrome dots, 7 px apart (in logical px), very dim and perfectly still.
+// Like the site, the pointer brightens the dots near it and pushes them out
+// of its way (scaled down for a panel). The site's waves, ripples and card
+// frames are left out.
 // Output is premultiplied alpha.
 
 layout(location = 0) in vec2 qt_TexCoord0;
@@ -16,14 +15,10 @@ layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
   mat4 qt_Matrix;
   float qt_Opacity;
-  float time;       // seconds
   float intensity;  // grid-to-effect contrast (fixed by the service)
   float dpr;        // device pixels per logical px
   float mouseK;     // 0..1, how present the pointer is (eases in on move, out after)
-  float sway;       // 0..1, how far the waves move the dots (0 = a straight grid)
-  float waves;      // 0..1, how much the waves and breathing change brightness
   float heat;       // 0..1, bloom around a resting pointer (dots light up in full color)
-  float glow;       // 0..1, width of the pointer trail glow
   float glowStrength; // 0..1, how bright the trail glow is (0 = off)
   float level;      // 0.2..1, master brightness: scales grid and effects together
   float dotScale;   // dot size multiplier (1 = the original 0.75 px radius)
@@ -76,7 +71,6 @@ void main() {
   float gap = clamp(spacing, 4.0, 14.0);
   vec2 s = qt_TexCoord0 * size;             // logical px, top-left origin
   vec2 cell = floor(s / gap);
-  vec2 d1 = vec2(0.94, 0.34), d2 = vec2(-0.51, 0.86), d3 = vec2(-0.89, -0.45);
   float r = 0.75 * dotScale * (gap / 7.0) * dpr;  // dot radius, device px (scales with the pitch)
   float sg = max(0.48, r * 0.6);
   float edge = min(1.0, r * r / (sg * sg) * 0.8);
@@ -85,25 +79,16 @@ void main() {
   float glowR = 110.0, pushR = 90.0, pushAmt = 14.0;
   // Near the pointer dots can be pushed up to ~3 cells, so search wider there.
   bool nearMouse = mouseK > 0.001 && length(s - mouse) < pushR + 3.0 * gap;
-  // Trail width: `glow` (the size slider) sets it, `glowStrength` how bright.
-  float coreR = 2.5 + 10.0 * glow;                    // trail half-width, logical px
+  // Trail width is fixed (a slim streak); `glowStrength` sets how bright.
+  const float coreR = 5.0;                            // trail half-width, logical px
 
   for (int j = -3; j <= 3; j++) {
     for (int i = -3; i <= 3; i++) {
       if (!nearMouse && (abs(i) > 1 || abs(j) > 1)) continue;
       vec2 c = cell + vec2(float(i), float(j));
       vec2 s0 = (c + 0.5) * gap;
-      float p1 = dot(s0, d1) * 0.016 - time * 0.85;
-      float p2 = dot(s0, d2) * 0.011 - time * 0.55 + 1.7;
-      float p3 = dot(s0, d3) * 0.023 - time * 1.2 + 4.1;
-      float w = 0.5 * sin(p1) + 0.35 * sin(p2) + 0.25 * sin(p3);
-      float a = 0.13 * max(0.0, 1.0 + 0.55 * w * waves);
-      vec2 drift = d1 * 0.5 * cos(p1) + d2 * 0.35 * cos(p2) + d3 * 0.25 * cos(p3);
-      vec2 ripple = vec2(-d1.y, d1.x) * 0.5 * sin(p1) + vec2(-d2.y, d2.x) * 0.35 * sin(p2)
-                  + vec2(-d3.y, d3.x) * 0.25 * sin(p3);
-      vec2 pos = s0 + (drift * 0.6 + ripple) * 3.5 * sway;
-      float rnd = hash(c);
-      a *= 1.0 - waves * (0.1 - 0.1 * sin(time * (0.7 + rnd * 0.9) + rnd * 40.0));
+      float a = 0.13;
+      vec2 pos = s0;
 
       // The pointer: a spotlight that brightens dots, and a push that clears a pocket.
       if (mouseK > 0.001) {

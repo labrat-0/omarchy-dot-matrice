@@ -14,15 +14,10 @@ ShaderEffect {
   id: field
   property bool running: true
   property real intensity: 1.3
-  property real time: 0
   property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
   property size size: Qt.size(width, height)
   property point mouse: Qt.point(-9999, -9999)
   property real mouseK: 0
-  // A still, straight grid: no background waves or breathing. Set these to 1
-  // for the site's rolling waves (time then has to advance).
-  property real sway: 0
-  property real waves: 0
   // Bloom: once the pointer rests over the panel, nearby dots light up in color.
   property real heat: 0
   // The cursor fades are the effect itself (dots settle back), cost nothing

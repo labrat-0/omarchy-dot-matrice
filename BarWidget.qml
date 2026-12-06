@@ -22,7 +22,7 @@ BarWidget {
   // is open and sends changes, the latest value per command, one at a time.
   readonly property string dotsId: "io.github.labrat-0.dot-matrice"
   readonly property string fadeId: "io.github.labrat-0.omafade"
-  property var dots: null      // { brightness, glow, density, workspaceColors, colorName, palette, themeActive }
+  property var dots: null      // { brightness, density, workspaceColors, colorName, palette, themeActive }
   property var fade: null      // { level, opaque, hasWindow, targetIsVideo, globalBorderless, classText }
   property bool popupOpen: false
   property bool pushedSaved: false
@@ -40,7 +40,7 @@ BarWidget {
     var palette = ({})
     for (var k in d.palette) if (/^[a-z-]{1,24}$/.test(k) && /^#[0-9a-f]{6}$/i.test(String(d.palette[k]))) palette[k] = d.palette[k]
     var next = {
-      brightness: num(d.brightness, 1, 0.2, 1), glow: num(d.glow, 0.25, 0, 1),
+      brightness: num(d.brightness, 1, 0.2, 1),
       glowStrength: num(d.glowStrength, 0.35, 0, 1),
       density: ["fine", "normal", "wide"].indexOf(d.density) >= 0 ? d.density : "normal",
       workspaceColors: d.workspaceColors === true, cursor: d.cursor === true,
@@ -48,7 +48,7 @@ BarWidget {
       colorName: palette[d.color] ? d.color : "white", palette: palette
     }
     // Keep what the user is dragging; the reply may be from before the drag.
-    if (dots && pendingFor(dotsId)) { next.brightness = dots.brightness; next.glow = dots.glow; next.glowStrength = dots.glowStrength; next.density = dots.density }
+    if (dots && pendingFor(dotsId)) { next.brightness = dots.brightness; next.glowStrength = dots.glowStrength; next.density = dots.density }
     var first = dots === null
     dots = next
     if (first) pushSaved()
@@ -98,7 +98,7 @@ BarWidget {
   function setDots(key, value) {
     if (!dots) return
     var copy = Object.assign({}, dots); copy[key] = value; dots = copy
-    var method = key === "brightness" ? "setBrightness" : key === "glow" ? "setGlow" : "setGlowStrength"
+    var method = key === "brightness" ? "setBrightness" : "setGlowStrength"
     send(dotsId, method, Math.round(value * 100) / 100)
   }
   function setDensity(name) {
@@ -130,7 +130,6 @@ BarWidget {
     pushedSaved = true
     // Brightness is a 0.2-1 master level; older saves (up to 5) clamp to 1.
     setDots("brightness", savedNumber("dotBrightness", 1, 0.2, 1))
-    setDots("glow", savedNumber("dotGlow", 0.25, 0, 1))
     setDots("glowStrength", savedNumber("dotGlowStrength", 0.5, 0, 1))
     var density = String(setting("dotDensity", "normal"))
     if (density !== "normal") setDensity(density)
@@ -144,7 +143,6 @@ BarWidget {
     if (!dots || !api || typeof api.updateEntryInline !== "function") return
     api.updateEntryInline("io.github.labrat-0.dot-matrice", {
       dotBrightness: Math.round(dots.brightness * 100) / 100,
-      dotGlow: Math.round(dots.glow * 100) / 100,
       dotGlowStrength: Math.round(dots.glowStrength * 100) / 100,
       dotDensity: dots.density,
       dotWorkspaceColors: dots.workspaceColors === true,
@@ -482,22 +480,6 @@ BarWidget {
             onMoved: function(v) { root.setDots("glowStrength", v / 100) }
             onReleased: function(v) { root.setDots("glowStrength", v / 100); root.persist() }
             onRightClicked: { root.setDots("glowStrength", 0.5); root.persist() }
-          }
-        }
-        SliderRow {
-          label: "SIZE"
-          valueText: Math.round(sizeSlider.liveValue) + "%"
-          LookSlider {
-            id: sizeSlider
-            anchors.fill: parent
-            color: root.accent
-            enabled: root.dots && root.dots.glowStrength > 0
-            opacity: enabled ? 1 : 0.3
-            minimum: 0; maximum: 100; step: 5
-            value: root.dots ? Math.round(root.dots.glow * 100) : 25
-            onMoved: function(v) { root.setDots("glow", v / 100) }
-            onReleased: function(v) { root.setDots("glow", v / 100); root.persist() }
-            onRightClicked: { root.setDots("glow", 0.25); root.persist() }
           }
         }
       }
