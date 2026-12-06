@@ -124,8 +124,9 @@ Item {
   property bool dotCursor: false
   // "" follows the dot color; otherwise a palette color name for the pointer.
   property string cursorColor: ""
-  // A resting pointer pings again every 7 s (so you can find it without moving it); off pings once.
-  property bool cursorPing: true
+  // A resting pointer pings every this many seconds (5, 7 or 10), so you can
+  // find it without moving it; 0 is off.
+  property int pingEvery: 7
   // Dot shape: round (soft) or square (block).
   property bool squareDots: false
   readonly property string cursorHex: {
@@ -258,7 +259,7 @@ Item {
 
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
-      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.cursorPing, shape: root.squareDots ? "block" : "round", border: root.dotBorder,
+      workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", border: root.dotBorder,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, themeActive: root.themeActive })
   }
@@ -309,7 +310,11 @@ Item {
     function setBrightness(value: string): string { root.brightness = root.clampNumber(value, 0.2, 1, root.brightness); return root.settingsJson() }
     function setBorder(value: string): string { root.dotBorder = value === "on"; return root.settingsJson() }
     function setShape(value: string): string { root.squareDots = value === "block"; return root.settingsJson() }
-    function setPing(value: string): string { root.cursorPing = value === "on"; return root.settingsJson() }
+    function setPing(value: string): string {
+      var n = value === "on" ? 7 : (value === "off" ? 0 : Number(value))
+      if ([0, 5, 7, 10].indexOf(n) >= 0) root.pingEvery = n
+      return root.settingsJson()
+    }
     function setCursorColor(value: string): string {
       if (value === "match" || palette[value]) root.cursorColor = value === "match" ? "" : value
       return root.settingsJson()
@@ -348,10 +353,12 @@ Item {
       // a few seconds, the way they part when you move: out and back, eased in and
       // out, so you can tell where it is. Then the grid settles and stays still.
       readonly property real restFor: now - root.lastMove
-      readonly property real pingAge: root.cursorPing ? (restFor - 700) % 7000 : restFor - 700
-      readonly property bool pulsing: root.dotCursor && visible && restFor > 700 && pingAge < 4000
+      // Each ping lasts up to 4 s, and leaves at least 1.5 s of rest before the next.
+      readonly property real pingLength: Math.min(4000, root.pingEvery * 1000 - 1500)
+      readonly property real pingAge: root.pingEvery > 0 ? (restFor - 700) % (root.pingEvery * 1000) : 0
+      readonly property bool pulsing: root.dotCursor && root.pingEvery > 0 && visible && restFor > 700 && pingAge < pingLength
       readonly property real pulseNow: !pulsing ? 0
-        : 0.7 * Math.min(1, pingAge / 300) * Math.min(1, (4000 - pingAge) / 500)
+        : 0.7 * Math.min(1, pingAge / 300) * Math.min(1, (pingLength - pingAge) / 500)
             * (0.5 - 0.5 * Math.cos(2 * Math.PI * pingAge / 1800))
       readonly property bool live: visible && (moving || trailing || pulsing || field.mouseK > 0.002
                                                || Math.abs(field.heat - field.heatTarget) > 0.002)

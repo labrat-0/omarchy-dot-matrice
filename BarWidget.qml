@@ -44,7 +44,7 @@ BarWidget {
       glowStrength: num(d.glowStrength, 0.35, 0, 1),
       density: ["fine", "normal", "wide"].indexOf(d.density) >= 0 ? d.density : "normal",
       workspaceColors: d.workspaceColors === true, cursor: d.cursor === true, border: d.border === true,
-      ping: d.ping !== false,
+      ping: d.ping === true ? 7 : ([0, 5, 7, 10].indexOf(Number(d.ping)) >= 0 ? Number(d.ping) : 0),
       cursorColor: typeof d.cursorColor === "string" && /^[a-z-]{1,24}$/.test(d.cursorColor) && palette[d.cursorColor] ? d.cursorColor : "",
       themeActive: d.themeActive === true,
       colorName: palette[d.color] ? d.color : "white", palette: palette
@@ -193,7 +193,9 @@ BarWidget {
     if (setting("dotWorkspaceColors", false) === true) setDotsOption("workspaceColors", "setWorkspaceColors", true)
     if (setting("dotCursor", false) === true) setDotsOption("cursor", "setCursor", true)
     if (setting("dotBorder", false) === true) setDotsOption("border", "setBorder", true)
-    if (setting("dotPing", true) === false) setDotsOption("ping", "setPing", false)
+    var savedPing = setting("dotPing", 7)
+    savedPing = savedPing === true ? 7 : (savedPing === false ? 0 : Number(savedPing))
+    if ([0, 5, 10].indexOf(savedPing) >= 0) setDotsOption("ping", "setPing", String(savedPing))
     setShape(setting("dotRound", true) !== false)
     var savedCursorColor = String(setting("dotCursorColor", ""))
     if (savedCursorColor !== "" && dots.palette[savedCursorColor]) setCursorColor(savedCursorColor)
@@ -216,7 +218,7 @@ BarWidget {
       dotCursor: dots.cursor === true,
       dotBorder: dots.border === true,
       dotCursorColor: dots.cursorColor,
-      dotPing: dots.ping !== false,
+      dotPing: dots.ping,
       dotRound: roundDots
     })
   }
@@ -375,7 +377,13 @@ BarWidget {
     case "shape": setShape(!roundDots); break
     case "work": setDotsOption("workspaceColors", "setWorkspaceColors", !dots.workspaceColors); break
     case "cursor": setDotsOption("cursor", "setCursor", !dots.cursor); break
-    case "ping": setDotsOption("ping", "setPing", dots.ping === false); break
+    case "ping":
+      var every = [0, 5, 7, 10]
+      var nextPing = every[(every.indexOf(dots.ping) + d + 4) % 4]
+      var pc = Object.assign({}, dots); pc.ping = nextPing; dots = pc
+      send(dotsId, "setPing", String(nextPing))
+      persist()
+      break
     case "border":
       var m = ["normal", "dots", "none"]
       setBorderMode(m[(m.indexOf(borderMode) + d + 3) % 3]); break
@@ -400,15 +408,15 @@ BarWidget {
     { k: "cursor", name: "Dot pointer",   mark: "lamp" },
     { k: "ptr",    name: "Pointer color", mark: "",     art: "...#............###..#.###.#..###............#..." },
     { k: "glow",   name: "Glow",          mark: "fill" },
-    { k: "ping",   name: "Ping",          mark: "lamp" },
+    { k: "ping",   name: "Ping",          mark: "pick" },
     { k: "border", name: "Window border", mark: "pick" },
     { k: "opac",   name: "Window opacity", mark: "fill" }
   ]
-  function tileOn(k) {   // switches show a dim picture when off
+  function tileOn(k) {   // switches draw their picture in gray when off
     if (!keyReady(k)) return false
     if (k === "work") return dots.workspaceColors
     if (k === "cursor") return dots.cursor
-    if (k === "ping") return dots.ping !== false
+    if (k === "ping") return dots.ping > 0
     if (k === "glow") return dots.glowStrength > 0.01
     return true
   }
@@ -419,7 +427,7 @@ BarWidget {
   // The dots under a picture: how many, and which are lit.
   function markCount(t) {
     if (t.mark === "lamp") return 1
-    if (t.mark === "pick") return t.k === "shape" ? 2 : 3
+    if (t.mark === "pick") return t.k === "shape" ? 2 : (t.k === "ping" ? 4 : 3)
     if (t.mark === "fill") return t.k === "bright" ? 5 : (t.k === "glow" ? 4 : 5)
     return 0
   }
@@ -428,7 +436,9 @@ BarWidget {
     if (t.mark === "lamp") return tileOn(t.k)
     if (t.mark === "pick") {
       var at = t.k === "space" ? ["fine", "normal", "wide"].indexOf(dots.density)
-        : (t.k === "shape" ? (roundDots ? 0 : 1) : ["normal", "dots", "none"].indexOf(borderMode))
+        : t.k === "shape" ? (roundDots ? 0 : 1)
+        : t.k === "ping" ? [0, 5, 7, 10].indexOf(dots.ping)
+        : ["normal", "dots", "none"].indexOf(borderMode)
       return i === at
     }
     var j = levelIndex(t.k)
@@ -445,12 +455,12 @@ BarWidget {
     case "bright": return Math.round(dots.brightness * 100) + "%"
     case "glow": return dots.glowStrength < 0.01 ? "Off" : Math.round(dots.glowStrength * 100) + "%"
     case "opac": return ruleLevel + "%"
-    case "ping": return dots.ping !== false ? "Every 7 s" : "Once"
+    case "ping": return dots.ping > 0 ? "Every " + dots.ping + " s" : "Off"
     }
     return tileOn(k) ? "On" : "Off"
   }
   property string hoverKey: ""
-  readonly property var arts: ({ circle: ".....###........#######.....#########...###########..###########.#######################################.###########..###########...#########.....#######........###.....", fine: "#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#", normal: "#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#", wide: "#...#...#...#.......................................#...#...#...#.......................................#...#...#...#.......................................#...#...#...#", sun: "#.....#.....#.#....#....#................................###.........#####....##..#####..##....#####.........###................................#....#....#.#.....#.....#", round: ".....###........#######.....#########...###########..###########.#######################################.###########..###########...#########.....#######........###.....", square: "..............###########..###########..###########..###########..###########..###########..###########..###########..###########..###########..###########..............", quad: "######.############.############.############.############.############.######.............######.############.############.############.############.############.######", arrow: "#............##...........###..........####.........#####........######.......#######......########.....#########....#####........##.###.......#...###...........##......", dotptr: "......#.........................#.....................................###.....#.#..###..#.#.....###.....................................#.........................#......", trail: ".............................................................###......#####################.....########.........###.....................................................", ping1: ".........................................................###.........#####........#####........#####.........###.........................................................", ping2: "....#####......##.....##...##..###..##..#.##...##.#.#..#.....#..##.#..###..#.##.#..###..#.##.#..###..#.##..#.....#..#.#.##...##.#..##..###..##...##.....##......#####....", line: "##############...........##...........##...........##...........##...........##...........##...........##...........##...........##...........##...........##############", dots: "#.#.#.#.#.#.#.............#...........#.............#...........#.............#...........#.............#...........#.............#...........#.............#.#.#.#.#.#.#", none: ".........................................................................................................................................................................", win: "#########################################################################################################################################################################" })
+  readonly property var arts: ({ circle: ".....###........#######.....#########...###########..###########.#######################################.###########..###########...#########.....#######........###.....", fine: "#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#.............#.#.#.#.#.#.#", normal: "#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#..........................#..#..#..#..#", wide: "#...#...#...#.......................................#...#...#...#.......................................#...#...#...#.......................................#...#...#...#", sun: "#.....#.....#.#....#....#................................###.........#####....##..#####..##....#####.........###................................#....#....#.#.....#.....#", round: ".....###........#######.....#########...###########..###########.#######################################.###########..###########...#########.....#######........###.....", square: "..............###########..###########..###########..###########..###########..###########..###########..###########..###########..###########..###########..............", quad: "######.############.############.############.############.############.######.............######.############.############.############.############.############.######", arrow: "#............##...........###..........####.........#####........######.......#######......########.....#########....#####........##.###.......#...###...........##......", dotptr: "......#.........................#.....................................###.....#.#..###..#.#.....###.....................................#.........................#......", trail: ".............................................................###......#####################.....########.........###.....................................................", ping1: ".........................................................###.........#####........#####........#####.........###.........................................................", ping2: "....#####......##.....##...##..###..##..#.##...##.#.#..#.....#..##.#..###..#.##.#..###..#.##.#..###..#.##..#.....#..#.#.##...##.#..##..###..##...##.....##......#####....", line: "##############...........##...........##...........##...........##...........##...........##...........##...........##...........##...........##...........##############", dots: "#.#.#.#.#.#.#.............#...........#.............#...........#.............#...........#.............#...........#.............#...........#.............#.#.#.#.#.#.#", quadOutline: "######.#######....#.#....##....#.#....##....#.#....##....#.#....#######.######.............######.#######....#.#....##....#.#....##....#.#....##....#.#....#######.######", none: ".........................................................................................................................................................................", win: "#########################################################################################################################################################################" })
   // The picture follows the value, so a tile shows what it is set to.
   function tileArt(k) {
     if (!keyReady(k)) return arts.none
@@ -459,11 +469,11 @@ BarWidget {
     case "space": return arts[dots.density] || arts.normal
     case "bright": return arts.sun
     case "shape": return roundDots ? arts.round : arts.square
-    case "work": return dots.workspaceColors ? arts.quad : arts.one
+    case "work": return dots.workspaceColors ? arts.quad : arts.quadOutline
     case "cursor": return dots.cursor ? arts.dotptr : arts.arrow
     case "ptr": return arts.dotptr
     case "glow": return arts.trail
-    case "ping": return dots.ping !== false ? arts.ping2 : arts.ping1
+    case "ping": return dots.ping > 0 ? arts.ping2 : arts.ping1
     case "border": return borderMode === "normal" ? arts.line : (borderMode === "dots" ? arts.dots : arts.win)
     case "opac": return arts.win
     }
@@ -559,8 +569,8 @@ BarWidget {
                   readonly property bool lit: tile.art.charAt(index) === "#"
                   width: root.fineDot; height: root.fineDot
                   radius: root.roundDots ? width / 2 : 0
-                  color: lit ? root.dotColorAt(tile.k, index, tile.ink) : root.ink
-                  opacity: lit ? (tile.on ? Math.max(0.12, root.dotLevel(tile.k, index)) : 0.35) : 0.07
+                  color: lit && tile.on ? root.dotColorAt(tile.k, index, tile.ink) : root.ink
+                  opacity: lit ? (tile.on ? Math.max(0.12, root.dotLevel(tile.k, index)) : 0.5) : 0.07
                 }
               }
             }
