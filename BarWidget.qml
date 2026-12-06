@@ -139,6 +139,19 @@ BarWidget {
     if (fade.globalBorderless !== nativeHidden) toggleBorderless()
   }
   Timer { id: nativeWait; repeat: false; onTriggered: root.applyNative() }
+  // The dot pointer's picture: the block of 3x3 dots and the crosshair arms, as
+  // bin/dot-cursor.py draws them at 32 px (spacing 7.5% of the size).
+  readonly property var cursorSprite: {
+    var size = 32, c = (size - 1) / 2, sp = size * 0.075, out = []
+    for (var gy = -1; gy <= 1; gy++) for (var gx = -1; gx <= 1; gx++)
+      out.push({ x: c + gx * sp, y: c + gy * sp, r: Math.max(0.9, size * 0.04), o: 1 })
+    var ar = Math.max(0.6, size * 0.028)
+    for (var k = 2; k * sp / size <= 0.34; k++) {
+      out.push({ x: c + k * sp, y: c, r: ar, o: 0.8 }, { x: c - k * sp, y: c, r: ar, o: 0.8 },
+               { x: c, y: c + k * sp, r: ar, o: 0.8 }, { x: c, y: c - k * sp, r: ar, o: 0.8 })
+    }
+    return out
+  }
   property real borderHoldUntil: 0
   function toggleBorderless() {
     if (!fade || Date.now() < borderHoldUntil) return   // one toggle at a time
@@ -432,33 +445,37 @@ BarWidget {
           width: parent.width
           spacing: Style.space(4)
 
-          // Color per workspace: a dot-drawn briefcase, lit when on.
+          // Color per workspace: a simple briefcase outline, lit when on.
           Rectangle {
             id: workChip
-            width: Style.space(34)
-            implicitHeight: Style.space(20)
+            width: Style.space(40)
+            implicitHeight: Style.space(34)
             radius: Style.space(3)
             readonly property bool lit: root.dots && root.dots.workspaceColors === true
+            readonly property color line: lit ? root.accent : root.ink
             color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
               : (workMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent")
             border.width: 1
             border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
-            Grid {
+            Item {
               anchors.centerIn: parent
-              columns: 9
-              spacing: 1
-              Repeater {
-                model: 54
-                Rectangle {
-                  readonly property int ci: index % 9
-                  readonly property int cj: Math.floor(index / 9)
-                                  readonly property bool handle: (cj === 0 && ci >= 3 && ci <= 5) || (cj === 1 && (ci === 3 || ci === 5))
-                  // body: an outline with a seam through the middle and a clasp
-                  readonly property bool body: cj >= 2 && (ci === 0 || ci === 8 || cj === 2 || cj === 5 || cj === 3 || (ci === 4 && cj === 4))
-                  width: 2; height: 2; radius: 1
-                  color: workChip.lit ? root.accent : root.ink
-                  opacity: handle || body ? 1 : 0
-                }
+              width: Style.space(20); height: Style.space(16)
+              Rectangle {   // handle, its lower edge sits on the body's top edge
+                x: Style.space(6); y: 0
+                width: Style.space(8); height: Style.space(5)
+                radius: Style.space(2); color: "transparent"
+                border.width: 1.5; border.color: workChip.line
+              }
+              Rectangle {   // body
+                y: Style.space(4)
+                width: parent.width; height: Style.space(12)
+                radius: Style.space(2); color: "transparent"
+                border.width: 1.5; border.color: workChip.line
+              }
+              Rectangle {   // seam
+                x: 0; y: Style.space(9)
+                width: parent.width; height: 1.5
+                color: workChip.line
               }
             }
             MouseArea {
@@ -470,33 +487,32 @@ BarWidget {
             }
           }
 
-          // The dot pointer, with a little picture of it.
+          // The dot pointer, drawn at its real size: the same block and crosshair
+          // that bin/dot-cursor.py makes for a 32 px pointer.
           Rectangle {
             id: cursorChip
-            width: parent.width - Style.space(34) - Style.space(4)
-            implicitHeight: Style.space(20)
+            width: parent.width - Style.space(40) - Style.space(4)
+            implicitHeight: Style.space(34)
             radius: Style.space(3)
             readonly property bool lit: root.dots && root.dots.cursor === true
-            color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13) : "transparent"
+            color: lit ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
+              : (cursorMouse.containsMouse ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.07) : "transparent")
             border.width: 1
             border.color: lit ? root.accent : Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.22)
             Row {
               anchors.centerIn: parent
-              spacing: Style.space(6)
-              Grid {
-                columns: 7
-                spacing: 1
+              spacing: Style.space(10)
+              Item {
+                width: Style.space(32); height: Style.space(32)
                 anchors.verticalCenter: parent.verticalCenter
                 Repeater {
-                  model: 49
+                  model: root.cursorSprite
                   Rectangle {
-                    readonly property int ci: index % 7
-                    readonly property int cj: Math.floor(index / 7)
-                    readonly property bool block: ci >= 2 && ci <= 4 && cj >= 2 && cj <= 4
-                    readonly property bool arm: (ci === 3 || cj === 3) && !block
-                    width: 2; height: 2; radius: 1
+                    required property var modelData
+                    x: modelData.x - modelData.r; y: modelData.y - modelData.r
+                    width: modelData.r * 2; height: width; radius: modelData.r
                     color: cursorChip.lit ? root.accent : root.ink
-                    opacity: block ? 1 : (arm ? 0.5 : 0)
+                    opacity: modelData.o
                   }
                 }
               }
@@ -512,7 +528,9 @@ BarWidget {
               }
             }
             MouseArea {
+              id: cursorMouse
               anchors.fill: parent
+              hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: if (root.dots) root.setDotsOption("cursor", "setCursor", !cursorChip.lit)
             }
