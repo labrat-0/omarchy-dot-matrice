@@ -63,9 +63,9 @@ Click the palette icon in the bar (the dots in your current color).
 
 The panel is a grid of small dot pictures, one per setting: dot color, spacing, brightness, dot
 shape, workspace colors, the dot pointer, pointer color, glow, ping, window border and window
-opacity. Click a picture to step it to its next value, and right-click to step back. The dots under
-a picture show where it is, a switch's picture dims when it is off, and hovering a picture names it
-and its value. The wallpaper changes at once.
+opacity. Click a picture to step it to its next value, right-click to step back, or scroll over it. Each
+picture changes to show its value (denser or wider dots, round or square, a line, dotted or no
+border, dimmer or brighter), and hovering one names it and its value. The wallpaper changes at once.
 
 Window opacity is one rule: the level applies to every open window and to every window you open
 later, and 100% is solid. It needs OmaFade. Video apps and sites always stay solid.

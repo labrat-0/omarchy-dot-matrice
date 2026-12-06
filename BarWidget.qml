@@ -393,16 +393,16 @@ BarWidget {
   // up to the level, "lamp" is one dot for on or off.
   readonly property var tiles: [
     { k: "color",  name: "Color",         mark: "",     art: "..###...#####.#####################.#####...###.." },
-    { k: "space",  name: "Spacing",       mark: "pick", art: "#.#.#.#.......#.#.#.#.......#.#.#.#.......#.#.#.#" },
-    { k: "bright", name: "Brightness",    mark: "fill", art: "#..#..#.#...#...###..#.###.#..###...#...#.#..#..#" },
-    { k: "shape",  name: "Dot shape",     mark: "pick", art: "........##.##..##.##.........##.##..##.##........" },
-    { k: "work",   name: "Workspace colors", mark: "lamp", art: "###.####.#.#.####.###.......###.####.#.#.####.###" },
-    { k: "cursor", name: "Dot pointer",   mark: "lamp", art: "#......##.....###....####...#####..##.##..#...##." },
+    { k: "space",  name: "Spacing",       mark: "pick" },
+    { k: "bright", name: "Brightness",    mark: "fill" },
+    { k: "shape",  name: "Dot shape",     mark: "pick" },
+    { k: "work",   name: "Workspace colors", mark: "lamp" },
+    { k: "cursor", name: "Dot pointer",   mark: "lamp" },
     { k: "ptr",    name: "Pointer color", mark: "",     art: "...#............###..#.###.#..###............#..." },
-    { k: "glow",   name: "Glow",          mark: "fill", art: "............##...####.######...####.....##......." },
-    { k: "ping",   name: "Ping",          mark: "lamp", art: "..###...#...#.#..#..##.###.##..#..#.#...#...###.." },
-    { k: "border", name: "Window border", mark: "pick", art: "########.....##.....##.....##.....##.....########" },
-    { k: "opac",   name: "Window opacity", mark: "fill", art: "########.#.#.###.#.###.#.#.###.#.###.#.#.########" }
+    { k: "glow",   name: "Glow",          mark: "fill" },
+    { k: "ping",   name: "Ping",          mark: "lamp" },
+    { k: "border", name: "Window border", mark: "pick" },
+    { k: "opac",   name: "Window opacity", mark: "fill" }
   ]
   function tileOn(k) {   // switches show a dim picture when off
     if (!keyReady(k)) return false
@@ -450,6 +450,58 @@ BarWidget {
     return tileOn(k) ? "On" : "Off"
   }
   property string hoverKey: ""
+  readonly property var arts: ({ circle: "..###...#####.#####################.#####...###..", fine: "#################################################", normal: "#.#.#.#.......#.#.#.#.......#.#.#.#.......#.#.#.#", wide: "#..#..#..............#..#..#..............#..#..#", sun: "#..#..#.#...#...###..#.###.#..###...#...#.#..#..#", round: "..###...#####.#####################.#####...###..", square: "........#####..#####..#####..#####..#####........", quad: "###.######.######.###.......###.######.######.###", one: "#################################################", arrow: "#......##.....###....####...#####..##.##..#...##.", dotptr: "...#............###..#.###.#..###............#...", trail: "............##...####.######...####.....##.......", ping1: "................###....###....###................", ping2: "..###...#...#.#.###.##.###.##.###.#.#...#...###..", line: "########.....##.....##.....##.....##.....########", dots: "#.#.#.#.......#.....#.......#.....#.......#.#.#.#", none: ".................................................", win: "#################################################" })
+  // The picture follows the value, so a tile shows what it is set to.
+  function tileArt(k) {
+    if (!keyReady(k)) return arts.none
+    switch (k) {
+    case "color": return arts.circle
+    case "space": return arts[dots.density] || arts.normal
+    case "bright": return arts.sun
+    case "shape": return roundDots ? arts.round : arts.square
+    case "work": return dots.workspaceColors ? arts.quad : arts.one
+    case "cursor": return dots.cursor ? arts.dotptr : arts.arrow
+    case "ptr": return arts.dotptr
+    case "glow": return arts.trail
+    case "ping": return dots.ping !== false ? arts.ping2 : arts.ping1
+    case "border": return borderMode === "normal" ? arts.line : (borderMode === "dots" ? arts.dots : arts.win)
+    case "opac": return arts.win
+    }
+    return arts.none
+  }
+  // How bright each lit dot is: brightness, glow and opacity show their level.
+  function dotLevel(k, i) {
+    if (!keyReady(k)) return 1
+    if (k === "bright") return dots.brightness
+    if (k === "glow") { var col = i % 7; return dots.glowStrength * (0.3 + 0.7 * col / 6) }
+    if (k === "opac") return ruleLevel >= 100 ? 1 : ((i * 7 + Math.floor(i / 7) * 3) % 10) < ruleLevel / 10 ? 0.9 : 0.12
+    if (k === "border" && borderMode === "none") return 0.15
+    return 1
+  }
+  // Per-workspace colors show four colors; everything else is one color.
+  function dotColorAt(k, i, base) {
+    if (k === "work" && dotsReady && dots.workspaceColors) {
+      var n = paletteNames(), q = (Math.floor(i / 7) > 3 ? 2 : 0) + (i % 7 > 3 ? 1 : 0)
+      var at = n.indexOf(dots.colorName)
+      return dots.palette[n[(at + q) % n.length]]
+    }
+    return base
+  }
+
+  // Scrolling over a tile steps it too: one step per wheel notch or a longer
+  // trackpad swipe, never on the coasting after the fingers lift.
+  property real wheelCarry: 0
+  property real lastStepAt: 0
+  function wheelTile(k, delta, pixels, coasting) {
+    if (coasting) return
+    wheelCarry += delta
+    if (Math.abs(wheelCarry) < (pixels ? 90 : 120)) return
+    var now = Date.now(), d = wheelCarry > 0 ? 1 : -1
+    wheelCarry = 0
+    if (now - lastStepAt < (pixels ? 170 : 70)) return
+    lastStepAt = now
+    cycle(k, d)
+  }
 
   readonly property real tileSize: Style.space(60)
   readonly property real dotSize: Style.space(4)
@@ -481,6 +533,7 @@ BarWidget {
             readonly property bool ready: root.keyReady(k)
             readonly property bool on: root.tileOn(k)
             readonly property color ink: root.tileColor(k)
+            readonly property string art: root.tileArt(k)
             width: root.tileSize
             height: root.tileSize
             opacity: ready ? 1 : 0.3
@@ -502,11 +555,11 @@ BarWidget {
                 model: 49
                 Rectangle {
                   required property int index
-                  readonly property bool lit: tile.modelData.art.charAt(index) === "#"
+                  readonly property bool lit: tile.art.charAt(index) === "#"
                   width: root.dotSize; height: root.dotSize
                   radius: root.roundDots ? width / 2 : 0
-                  color: lit ? tile.ink : root.ink
-                  opacity: lit ? (tile.on ? 1 : 0.35) : 0.07
+                  color: lit ? root.dotColorAt(tile.k, index, tile.ink) : root.ink
+                  opacity: lit ? (tile.on ? Math.max(0.12, root.dotLevel(tile.k, index)) : 0.35) : 0.07
                 }
               }
             }
@@ -535,6 +588,11 @@ BarWidget {
               cursorShape: tile.ready ? Qt.PointingHandCursor : Qt.ArrowCursor
               onContainsMouseChanged: root.hoverKey = containsMouse ? tile.k : (root.hoverKey === tile.k ? "" : root.hoverKey)
               onPressed: function(m) { root.cycle(tile.k, m.button === Qt.RightButton ? -1 : 1) }
+              onWheel: function(w) {
+                var px = w.pixelDelta.y !== 0
+                root.wheelTile(tile.k, px ? w.pixelDelta.y : w.angleDelta.y, px, w.phase === Qt.ScrollMomentum)
+                w.accepted = true
+              }
             }
           }
         }
