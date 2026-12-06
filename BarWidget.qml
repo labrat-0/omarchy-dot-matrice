@@ -508,13 +508,16 @@ BarWidget {
   }
 
   property real wheelCarry: 0
+  property real lastStepAt: 0
   function wheelStep(deltaY) {
     wheelCarry += deltaY
-    while (Math.abs(wheelCarry) >= 60) {   // a wheel notch is 120; a swipe adds up
-      var d = wheelCarry > 0 ? 1 : -1
-      stepKey(selected, d)
-      wheelCarry -= d * 60
-    }
+    if (Math.abs(wheelCarry) < 120) return        // one wheel notch, or a long enough swipe
+    var d = wheelCarry > 0 ? 1 : -1
+    wheelCarry = 0
+    var now = Date.now()
+    if (now - lastStepAt < 90) return             // a fast flick cannot run away
+    lastStepAt = now
+    stepKey(selected, d)
   }
 
   readonly property color bodyColor: "#17171a"
@@ -549,7 +552,6 @@ BarWidget {
     return lines
   }
 
-  readonly property real keyW: Style.space(38)
   readonly property real keyGap: Style.space(6)
   readonly property real screenW: Style.space(120)
 
@@ -690,7 +692,7 @@ BarWidget {
     owner: root
     open: root.popupOpen
     Aurora { anchors.fill: parent; z: -1; running: root.popupOpen }
-    contentWidth: popup.fittedContentWidth(root.keyW * 4 + root.keyGap * 3 + Style.space(8) + root.screenW + Style.space(44))
+    contentWidth: popup.fittedContentWidth(Style.space(38) * 4 + root.keyGap * 3 + Style.space(8) + root.screenW + Style.space(44))
     contentHeight: popup.fittedContentHeight(board.implicitHeight)
 
     // The rack: ears on both sides, the unit between them.
@@ -740,6 +742,8 @@ BarWidget {
           x: Style.space(10); y: Style.space(10)
           width: parent.width - Style.space(20)
           spacing: Style.space(7)
+          // The keys take what is left beside the screen, so nothing can overflow the unit.
+          readonly property real keyW: Math.max(Style.space(24), (width - root.screenW - Style.space(8) - root.keyGap * 3) / 4)
 
           // ---- brand and dot style
           Item {
@@ -819,7 +823,7 @@ BarWidget {
                         readonly property bool chosen: root.selected === def.k
                         readonly property bool ready: root.keyReady(def.k)
                         readonly property bool on: root.lit(def.k)
-                        width: channel.count === 4 ? root.keyW : (root.keyW * 4 + root.keyGap * 3 - root.keyGap * (channel.count - 1)) / channel.count
+                        width: channel.count === 4 ? unitColumn.keyW : (unitColumn.keyW * 4 + root.keyGap * 3 - root.keyGap * (channel.count - 1)) / channel.count
                         height: Style.space(46)
                         color: chosen ? Qt.tint(root.keyHover, Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.1)) : (keyMouse.containsMouse ? root.keyHover : root.keyColor)
                         border.width: chosen ? 2 : 1; border.color: chosen ? root.accent : "#000"
