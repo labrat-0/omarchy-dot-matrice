@@ -50,7 +50,8 @@ gets out of the way; your normal background comes back.
 ## Dot colors
 
 Each of the theme's backgrounds is a still frame of the grid in one color: white, ice blue, sage,
-amber, soft violet, purple, rose, teal, mint, coral, steel, red, sand and dusk blue. Pick one with the background
+amber, soft violet, purple, rose, teal, mint, coral, steel, red, sand, dusk blue, butter, cobalt,
+orchid and ash. Pick one with the background
 switcher (`Super + Ctrl + W`) and the live dots take that color. Backgrounds you add yourself
 keep the dots white unless their file name ends in one of those color names
 (for example `12-rose.jpg`).
