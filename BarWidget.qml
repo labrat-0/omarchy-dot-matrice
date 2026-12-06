@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -537,6 +538,38 @@ BarWidget {
   readonly property real dotGap: Style.space(1.2)
   readonly property real fineDot: Style.space(2.4)   // a dot in the pictures
 
+  // A fixed pseudo-random number in 0..1 per dot, so a scan has a ragged front.
+  function jitter(i) { var x = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x) }
+
+  // HUD corner brackets made of dots, brighter on hover.
+  component Corners: Item {
+    id: corners
+    property color ink: "white"
+    property real lit: 0.25
+    readonly property real step: root.fineDot + root.dotGap
+    readonly property var marks: {
+      var out = [], off = [[0, 0], [1, 0], [2, 0], [3, 0], [0, 1], [0, 2], [0, 3]]
+      var sides = [[0, 0, 1, 1], [1, 0, -1, 1], [0, 1, 1, -1], [1, 1, -1, -1]]
+      for (var c = 0; c < 4; c++) for (var o = 0; o < off.length; o++) {
+        var sd = sides[c]
+        out.push({ x: sd[0] * (width - root.fineDot) + sd[2] * off[o][0] * step,
+                   y: sd[1] * (height - root.fineDot) + sd[3] * off[o][1] * step, corner: o === 0 })
+      }
+      return out
+    }
+    Repeater {
+      model: corners.marks
+      Rectangle {
+        required property var modelData
+        x: modelData.x; y: modelData.y
+        width: root.fineDot; height: width
+        radius: root.roundDots ? width / 2 : 0
+        color: corners.ink
+        opacity: corners.lit * (modelData.corner ? 1 : 0.7)
+      }
+    }
+  }
+
   PopupCard {
     id: popup
     anchorItem: root
@@ -546,9 +579,21 @@ BarWidget {
     contentWidth: popup.fittedContentWidth(tileGrid.width + popup.padding * 2 + 2)
     contentHeight: popup.fittedContentHeight(board.implicitHeight)
 
+    // A slow dot-wave field behind the tiles, in the dot color. It only runs
+    // while the panel is open.
+    Aurora {
+      anchors.fill: parent
+      anchors.margins: -popup.padding
+      running: root.popupOpen
+      intensity: 0.75
+      waves: 0.7
+      sway: 0.2
+      NumberAnimation on time { from: 0; to: 3600; duration: 3600000; loops: Animation.Infinite; running: root.popupOpen }
+    }
+
     Column {
       id: board
-      spacing: Style.space(8)
+      spacing: Style.space(10)
 
       Grid {
         id: tileGrid
@@ -564,32 +609,67 @@ BarWidget {
             readonly property bool on: root.tileOn(k)
             readonly property color ink: root.tileColor(k)
             readonly property string art: root.tileArt(k) || ""
+            readonly property bool hot: area.containsMouse && ready
             width: root.tileSize
             height: root.tileSize
             opacity: ready ? 1 : 0.3
 
-            Rectangle {
-              anchors.fill: parent
-              radius: Style.space(8)
-              color: "transparent"
-              border.width: 1
-              border.color: root.accent
-              opacity: area.containsMouse && tile.ready ? 0.45 : 0.1
+            // A change rebuilds the picture dot by dot: a scan front sweeps across,
+            // old dots behind it give way to new ones. Opening the panel boots
+            // every picture up the same way.
+            readonly property string sig: art + "|" + root.valueText(k) + "|" + ink + "|" + on
+            property string shownArt: ""
+            property string oldArt: ""
+            property real scan: 1
+            function rebuild(from) { oldArt = from; shownArt = art; scanAnim.restart() }
+            onSigChanged: if (root.popupOpen) rebuild(shownArt)
+            Component.onCompleted: { shownArt = art; oldArt = art }
+            Connections {
+              target: root
+              function onPopupOpenChanged() { if (root.popupOpen) tile.rebuild(root.arts.none) }
             }
-            Grid {
-              columns: 13
-              spacing: root.dotGap
+            NumberAnimation { id: scanAnim; target: tile; property: "scan"; from: 0; to: 1.1; duration: 260 }
+
+            Corners {
+              anchors.fill: parent
+              ink: root.accent
+              lit: tile.hot ? 1 : 0.22
+              Behavior on lit { NumberAnimation { duration: 140 } }
+            }
+
+            // The picture, its lit dots glowing like an LED panel.
+            Item {
               anchors.horizontalCenter: parent.horizontalCenter
               y: Style.space(8)
-              Repeater {
-                model: 169
-                Rectangle {
-                  required property int index
-                  readonly property bool lit: tile.art.charAt(index) === "#"
-                  width: root.fineDot; height: root.fineDot
-                  radius: root.roundDots ? width / 2 : 0
-                  color: lit && tile.on ? root.dotColorAt(tile.k, index, tile.ink) : root.ink
-                  opacity: lit ? (tile.on ? Math.max(0.12, root.dotLevel(tile.k, index)) : 0.5) : 0.07
+              width: dots.width; height: dots.height
+              layer.enabled: true
+              layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: tile.ink
+                shadowBlur: 0.55
+                blurMax: 12
+                shadowOpacity: tile.on ? (tile.hot ? 1 : 0.75) : 0
+                shadowHorizontalOffset: 0
+                shadowVerticalOffset: 0
+              }
+              Grid {
+                id: dots
+                columns: 13
+                spacing: root.dotGap
+                Repeater {
+                  model: 169
+                  Rectangle {
+                    required property int index
+                    readonly property real order: ((index % 13) + Math.floor(index / 13)) / 24 * 0.85 + root.jitter(index) * 0.15
+                    readonly property bool lit: (order <= tile.scan ? tile.shownArt : tile.oldArt).charAt(index) === "#"
+                    readonly property bool front: tile.scan < 1.1 && Math.abs(order - tile.scan) < 0.06
+                    width: root.fineDot; height: root.fineDot
+                    radius: root.roundDots ? width / 2 : 0
+                    color: front ? Qt.lighter(tile.ink, 1.5)
+                      : (lit && tile.on ? root.dotColorAt(tile.k, index, tile.ink) : root.ink)
+                    opacity: front ? 0.9
+                      : (lit ? (tile.on ? Math.max(0.12, root.dotLevel(tile.k, index)) : 0.5) : 0.06)
+                  }
                 }
               }
             }
@@ -628,19 +708,46 @@ BarWidget {
         }
       }
 
-      Text {
+      // The readout: a status dot, then the hovered tile's name and value.
+      Item {
         width: tileGrid.width
-        horizontalAlignment: Text.AlignHCenter
-        textFormat: Text.PlainText
-        font.family: root.face
-        font.pixelSize: Style.space(12)
-        color: root.ink
-        opacity: 0.75
-        text: {
-          if (root.hoverKey === "") return " "
+        height: Style.space(16)
+        readonly property string name: {
           for (var i = 0; i < root.tiles.length; i++)
-            if (root.tiles[i].k === root.hoverKey) return root.tiles[i].name + "  ·  " + root.valueText(root.hoverKey)
-          return " "
+            if (root.tiles[i].k === root.hoverKey) return root.tiles[i].name.toUpperCase()
+          return ""
+        }
+        Row {
+          anchors.centerIn: parent
+          spacing: Style.space(8)
+          Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.dotSize; height: width
+            radius: root.roundDots ? width / 2 : 0
+            color: root.accent
+            opacity: root.hoverKey === "" ? 0.35 : 1
+            layer.enabled: true
+            layer.effect: MultiEffect { shadowEnabled: true; shadowColor: root.accent; shadowBlur: 0.6; shadowHorizontalOffset: 0; shadowVerticalOffset: 0 }
+          }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            font.family: root.face
+            font.pixelSize: Style.space(11)
+            font.letterSpacing: Style.space(1.5)
+            color: root.ink
+            opacity: 0.6
+            text: parent.parent.name
+          }
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            font.family: root.face
+            font.pixelSize: Style.space(11)
+            font.letterSpacing: Style.space(1.5)
+            color: root.accent
+            text: root.hoverKey === "" ? "" : root.valueText(root.hoverKey).toUpperCase()
+          }
         }
       }
     }

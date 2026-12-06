@@ -65,7 +65,8 @@ The panel is a grid of small dot pictures, one per setting: dot color, spacing, 
 shape, workspace colors, the dot pointer, pointer color, glow, ping, window border and window
 opacity. Click a picture to step it to its next value, right-click to step back, or scroll over it. Each
 picture changes to show its value (denser or wider dots, round or square, a line, dotted or no
-border, dimmer or brighter), and hovering one names it and its value. The wallpaper changes at once.
+border, dimmer or brighter), and hovering one names it and its value. The lit dots glow, a change rebuilds the picture dot by
+dot, and a slow dot-wave field in your dot color moves behind the tiles while the panel is open. The wallpaper changes at once.
 
 Window opacity is one rule: the level applies to every open window and to every window you open
 later, and 100% is solid. It needs OmaFade. Video apps and sites always stay solid.

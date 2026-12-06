@@ -3,6 +3,7 @@
 Each compiled shader is built from its source in this repository, nothing else:
 
 - `shaders/dotfield.frag.qsb` from `shaders/dotfield.frag` (the wallpaper)
+- `shaders/aurora.frag.qsb` from `shaders/aurora.frag` (the panel's dot-wave backdrop)
 
 - Tool: Qt Shader Baker `qsb` **6.12.1** (Arch package `qt6-shadertools 6.12.1-1`, the version
   Omarchy ships), at `/usr/lib/qt6/bin/qsb`.
