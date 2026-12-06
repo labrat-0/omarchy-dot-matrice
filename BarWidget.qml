@@ -287,20 +287,6 @@ BarWidget {
     return "OmaDots" + (parts.length ? " · " + parts.join(" · ") : "")
   }
 
-  // Live preview of a hovered color on the wallpaper; "" clears it. Refreshed
-  // while the pointer stays, because the wallpaper drops a stale preview.
-  property string previewing: ""
-  function previewColor(name) {
-    if (name === previewing) return
-    previewing = name
-    send(dotsId, "setPreview", name === "" ? "off" : name)
-  }
-  Timer {
-    interval: 2500; repeat: true; running: root.previewing !== ""
-    onTriggered: root.send(root.dotsId, "setPreview", root.previewing)
-  }
-  onPopupOpenChanged: if (!popupOpen) previewColor("")
-
   function close() { popupOpen = false }
   function open() { popupOpen = true; refresh() }
   function toggle() { popupOpen ? close() : open() }
@@ -333,27 +319,30 @@ BarWidget {
   readonly property color accent: dotsReady ? dotHex : ink
 
   // ------------------------------------------------------------------ board
-  // The panel is one fine grid of dots: the letters, meters, frames and the little
-  // picture at the top are all dots on the same grid, drawn by one Canvas. Each
-  // control is a row with its own label, meter and value. Hover lights a row; scroll
-  // over it (a wheel notch or a two-finger swipe, up for more or next, down for less
-  // or previous) changes it, and a scroll stays on the row it began on until a pause.
-  property bool roundDots: true   // the dot shape: round (the wallpaper's soft dots) or square
+  // The panel is a fine grid of dots. A small Canvas paints one pixel per grid
+  // cell, only when something changes, and a tiny shader draws every cell as a
+  // dot, round or square. At the top is a window onto the real wallpaper: the
+  // desktop's own shader at its real size, so it shows exactly what you get.
+  // Every choice is on show: click an option to pick it, click or drag a meter
+  // to set it. Scrolling over a row steps it too (up for the next one or more).
+  property bool roundDots: true   // the dot shape, on the panel and the wallpaper
   function setShape(round) {
+    if (roundDots === round) return
     roundDots = round
     send(dotsId, "setShape", round ? "round" : "block")
     persist()
   }
 
-  readonly property real wantedWidth: Style.space(375)   // the panel's width; the grid scales to whatever the popup really gives
-  readonly property int cols: 216
-  readonly property int gridRows: 194
+  readonly property real wantedWidth: Style.space(375)
+  readonly property int cols: 214
+  readonly property int gridRows: 276
+  readonly property int ctrlX: 64      // where every row's control starts, in cells
+  readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
 
   function keyReady(k) { return k === "opac" ? fadeReady : dotsReady }
   function paletteNames() { return dots && dots.palette ? Object.keys(dots.palette) : [] }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
   function round2(v) { return Math.round(v * 100) / 100 }
-
   Timer { id: saveSoon; interval: 500; repeat: false; onTriggered: root.persist() }
 
   // The window opacity is one rule: every open window takes it, and so does every new one.
@@ -367,71 +356,145 @@ BarWidget {
     fade = c
   }
 
-  function stepKey(k, d) {
-    if (!keyReady(k)) return
+  // The rows, top to bottom. `y` is the row's text line, in cells.
+  readonly property var sections: [{ title: "DOTS", y: 72 }, { title: "POINTER", y: 155 }, { title: "WINDOWS", y: 224 }]
+  readonly property var rowDefs: [
+    { k: "color",  label: "COLOR",     y: 83,  kind: "swatch" },
+    { k: "space",  label: "SPACING",   y: 97,  kind: "seg", opts: ["FINE", "NORMAL", "WIDE"] },
+    { k: "bright", label: "BRIGHT",    y: 111, kind: "dial" },
+    { k: "shape",  label: "SHAPE",     y: 125, kind: "seg", opts: ["ROUND", "SQUARE"] },
+    { k: "work",   label: "WS COLORS", y: 139, kind: "seg", opts: ["OFF", "ON"] },
+    { k: "cursor", label: "CURSOR",    y: 166, kind: "seg", opts: ["NORMAL", "DOTS"] },
+    { k: "ptr",    label: "COLOR",     y: 180, kind: "swatch" },
+    { k: "glow",   label: "GLOW",      y: 194, kind: "dial" },
+    { k: "ping",   label: "PING",      y: 208, kind: "seg", opts: ["ONCE", "REPEAT"] },
+    { k: "border", label: "BORDER",    y: 235, kind: "seg", opts: ["LINE", "DOTS", "NONE"] },
+    { k: "opac",   label: "OPACITY",   y: 249, kind: "dial" }
+  ]
+  readonly property int segW: 46       // a choice box, and the step between boxes
+  readonly property int segStep: 50
+  readonly property int dialW: 109     // a meter: 37 bars, 3 cells apart
+
+  // Which choice is current, as an index into the row's options.
+  function currentIndex(k) {
+    if (!dots) return -1
+    var n = paletteNames()
+    switch (k) {
+    case "color": return n.indexOf(dots.colorName)
+    case "ptr": return dots.cursorColor === "" ? 0 : n.indexOf(dots.cursorColor) + 1
+    case "space": return ["fine", "normal", "wide"].indexOf(dots.density)
+    case "shape": return roundDots ? 0 : 1
+    case "work": return dots.workspaceColors ? 1 : 0
+    case "cursor": return dots.cursor ? 1 : 0
+    case "ping": return dots.ping !== false ? 1 : 0
+    case "border": return ["normal", "dots", "none"].indexOf(borderMode)
+    }
+    return -1
+  }
+  function optionCount(k) {
+    var n = paletteNames().length
+    return { color: n, ptr: n + 1, space: 3, shape: 2, work: 2, cursor: 2, ping: 2, border: 3 }[k] || 0
+  }
+  function pick(k, i) {
+    if (!keyReady(k) || i < 0 || i >= optionCount(k) || i === currentIndex(k)) return
     stateHoldUntil = Date.now() + 1500
     var n = paletteNames()
     switch (k) {
     case "color":
-      var at = n.indexOf(dots.colorName)
-      var name = n[(at + d + n.length) % n.length]
-      send(dotsId, "setColor", name)
-      var c = Object.assign({}, dots); c.colorName = name; dots = c
+      send(dotsId, "setColor", n[i])
+      var c = Object.assign({}, dots); c.colorName = n[i]; dots = c
       break
-    case "work": setDotsOption("workspaceColors", "setWorkspaceColors", d > 0); break
-    case "space":
-      var order = ["fine", "normal", "wide"]
-      setDensity(order[clamp(order.indexOf(dots.density) + d, 0, 2)]); break
-    case "bright": setDots("brightness", clamp(round2(dots.brightness + d * 0.05), 0.2, 1)); saveSoon.restart(); break
-    case "glow": setDots("glowStrength", clamp(round2(dots.glowStrength + d * 0.05), 0, 1)); saveSoon.restart(); break
-    case "cursor": setDotsOption("cursor", "setCursor", d > 0); break
-    case "ptr": stepCursorColor(d); break
-    case "ping": setDotsOption("ping", "setPing", d > 0); break
-    case "border":
-      var modes = ["normal", "dots", "none"]
-      setBorderMode(modes[clamp(modes.indexOf(borderMode) + d, 0, 2)]); break
-    case "opac": setRule(clamp(ruleLevel + d * 5, 15, 100)); break
+    case "ptr": setCursorColor(i === 0 ? "" : n[i - 1]); break
+    case "space": setDensity(["fine", "normal", "wide"][i]); break
+    case "shape": setShape(i === 0); break
+    case "work": setDotsOption("workspaceColors", "setWorkspaceColors", i === 1); break
+    case "cursor": setDotsOption("cursor", "setCursor", i === 1); break
+    case "ping": setDotsOption("ping", "setPing", i === 1); break
+    case "border": setBorderMode(["normal", "dots", "none"][i]); break
     }
   }
-  // A click on a switch flips it.
-  function flipKey(k) {
-    if (!keyReady(k)) return
-    if (k === "work") stepKey(k, dots.workspaceColors ? -1 : 1)
-    else if (k === "cursor") stepKey(k, dots.cursor ? -1 : 1)
-    else if (k === "ping") stepKey(k, dots.ping !== false ? -1 : 1)
+  function dialValue(k) {   // 0..1
+    if (!keyReady(k)) return 0
+    if (k === "bright") return (dots.brightness - 0.2) / 0.8
+    if (k === "glow") return dots.glowStrength
+    return (ruleLevel - 15) / 85
   }
-  // A click or drag on a meter sets it straight to that point (0 to 1 along it).
-  function meterPick(k, frac) {
+  function setDial(k, frac) {
     if (!keyReady(k)) return
     stateHoldUntil = Date.now() + 1500
-    var n = paletteNames()
-    if (k === "color") {
-      var name = n[clamp(Math.round(frac * (n.length - 1)), 0, n.length - 1)]
-      if (name !== dots.colorName) {
-        send(dotsId, "setColor", name)
-        var c = Object.assign({}, dots); c.colorName = name; dots = c
-      }
-    } else if (k === "ptr") {
-      var i = clamp(Math.round(frac * n.length), 0, n.length)
-      var want = i === 0 ? "" : n[i - 1]
-      if (want !== dots.cursorColor) setCursorColor(want)
-    } else if (k === "bright") { setDots("brightness", clamp(Math.round((0.2 + 0.8 * frac) * 20) / 20, 0.2, 1)); saveSoon.restart() }
+    if (k === "bright") { setDots("brightness", clamp(Math.round((0.2 + 0.8 * frac) * 20) / 20, 0.2, 1)); saveSoon.restart() }
     else if (k === "glow") { setDots("glowStrength", clamp(Math.round(frac * 20) / 20, 0, 1)); saveSoon.restart() }
-    else if (k === "opac") setRule(clamp(Math.round((15 + 85 * frac) / 5) * 5, 15, 100))
-    else if (k === "space") { var o = ["fine", "normal", "wide"]; setDensity(o[clamp(Math.floor(frac * 3), 0, 2)]) }
-    else if (k === "border") { var m = ["normal", "dots", "none"]; setBorderMode(m[clamp(Math.floor(frac * 3), 0, 2)]) }
+    else setRule(clamp(Math.round((15 + 85 * frac) / 5) * 5, 15, 100))
+  }
+  function stepKey(k, d) {
+    if (!keyReady(k)) return
+    if (k === "bright" || k === "glow" || k === "opac") {
+      stateHoldUntil = Date.now() + 1500
+      if (k === "bright") { setDots("brightness", clamp(round2(dots.brightness + d * 0.05), 0.2, 1)); saveSoon.restart() }
+      else if (k === "glow") { setDots("glowStrength", clamp(round2(dots.glowStrength + d * 0.05), 0, 1)); saveSoon.restart() }
+      else setRule(clamp(ruleLevel + d * 5, 15, 100))
+      return
+    }
+    var count = optionCount(k), at = currentIndex(k)
+    pick(k, k === "color" || k === "ptr" ? (at + d + count) % count : clamp(at + d, 0, count - 1))
+  }
+  function dialText(k) {
+    if (!keyReady(k)) return ""
+    if (k === "glow" && dots.glowStrength < 0.01) return "OFF"
+    return Math.round(k === "bright" ? dots.brightness * 100 : (k === "glow" ? dots.glowStrength * 100 : ruleLevel)) + "%"
   }
 
-  // Scrolling: one step per wheel notch (or a long enough swipe), never faster than
-  // about 11 steps a second, and a scroll stays on the row it began on until a pause.
+  // What is under the pointer, in grid cells: { k, i } where i is a choice,
+  // -1 for the row's label and -2 for a meter.
+  function targetAt(cx, cy) {
+    for (var r = 0; r < rowDefs.length; r++) {
+      var row = rowDefs[r]
+      if (cy < row.y - 3 || cy >= row.y + 11) continue
+      if (cx < ctrlX - 2) return { k: row.k, i: -1 }
+      var x = cx - ctrlX
+      if (row.kind === "dial") return x <= dialW + 2 ? { k: row.k, i: -2 } : { k: row.k, i: -1 }
+      if (row.kind === "seg") {
+        var si = Math.floor((x + 2) / segStep)
+        return { k: row.k, i: si < row.opts.length ? si : -1 }
+      }
+      var count = optionCount(row.k)
+      if (row.k === "color") return { k: row.k, i: x < 142 ? clamp(Math.floor((x - 1) / 10), 0, count - 1) : -1 }
+      if (x < 38) return { k: row.k, i: 0 }
+      return { k: row.k, i: x < 141 ? 1 + clamp(Math.floor((x - 42) / 7), 0, count - 2) : -1 }
+    }
+    return null
+  }
+
+  readonly property var hints: ({
+    space: ["A 5 PX GRID", "A 7 PX GRID", "A 10 PX GRID"],
+    shape: ["SOFT ROUND DOTS", "SQUARE DOTS"],
+    work: ["ONE COLOR EVERYWHERE", "A COLOR PER WORKSPACE"],
+    cursor: ["THE NORMAL POINTER", "A POINTER MADE OF DOTS"],
+    ping: ["PING ONCE WHEN IT STOPS", "PING AGAIN EVERY 7 SECONDS"],
+    border: ["THE HYPRLAND BORDER", "LIT DOTS AROUND THE WINDOW", "NO BORDER"]
+  })
+  function hintText() {
+    if (!dotsReady) return "TURN ON THE DOT MATRICE THEME"
+    var k = hoverRow
+    if (k === "") return "CLICK, DRAG OR SCROLL A ROW"
+    if (k === "opac") return fadeReady ? "EVERY WINDOW, NEW ONES TOO" : "NEEDS THE OMAFADE PLUGIN"
+    if (k === "bright") return "BRIGHTNESS " + dialText(k)
+    if (k === "glow") return "TRAIL GLOW " + dialText(k)
+    var i = hoverIdx >= 0 ? hoverIdx : currentIndex(k), n = paletteNames()
+    if (k === "color") return String(n[i] || "").replace("-", " ").toUpperCase()
+    if (k === "ptr") return i === 0 ? "SAME COLOR AS THE DOTS" : String(n[i - 1] || "").replace("-", " ").toUpperCase()
+    return hints[k] ? hints[k][i] || "" : ""
+  }
+
+  // Scrolling: one step per wheel notch. A trackpad needs a longer swipe per
+  // step, its coasting after you lift off is ignored, and a scroll stays on the
+  // row it began on until a short pause.
   property string hoverRow: ""
+  property int hoverIdx: -1
   property string lockRow: ""
   property real lockAt: 0
   property real wheelCarry: 0
   property real lastStepAt: 0
-  // `pixels` is true for a trackpad (small pixel deltas), false for a wheel notch (120 a notch).
-  // A trackpad needs a long swipe per step, its coasting after you lift off is ignored, and
-  // steps never come faster than about 6 a second, so a swipe cannot run a dial to its end.
   function wheelGesture(delta, pixels, coasting) {
     if (coasting) return
     var now = Date.now()
@@ -459,60 +522,8 @@ BarWidget {
     "0":[14,17,19,21,25,17,14],"1":[4,12,4,4,4,4,14],"2":[14,17,1,2,4,8,31],"3":[31,2,4,2,1,17,14],
     "4":[2,6,10,18,31,2,2],"5":[31,16,30,1,1,17,14],"6":[6,8,16,30,17,17,14],"7":[31,1,2,4,8,8,8],
     "8":[14,17,17,14,17,17,14],"9":[14,17,17,15,1,2,12],
-    "%":[24,25,2,4,8,19,3],".":[0,0,0,0,0,12,12],"-":[0,0,0,31,0,0,0],"/":[1,1,2,4,8,16,16]
+    "%":[24,25,2,4,8,19,3],".":[0,0,0,0,0,12,12],"-":[0,0,0,31,0,0,0],",":[0,0,0,0,12,4,8]
   })
-
-  // Where each control lives on the grid (in cells), and how it is drawn.
-  readonly property var rowDefs: [
-    { k: "color",  label: "COLOR",   x: 4,   y: 76,  kind: "palette" },
-    { k: "space",  label: "SPACING", x: 4,   y: 92,  kind: "detent" },
-    { k: "bright", label: "BRIGHT",  x: 4,   y: 108,  kind: "dial" },
-    { k: "work",   label: "WORK",    x: 4,   y: 124, kind: "switch" },
-    { k: "cursor", label: "CURSOR",  x: 114, y: 76,  kind: "switch" },
-    { k: "ptr",    label: "PTR",     x: 114, y: 92,  kind: "palette" },
-    { k: "glow",   label: "GLOW",    x: 114, y: 108,  kind: "dial" },
-    { k: "ping",   label: "PING",    x: 114, y: 124, kind: "switch" },
-    { k: "border", label: "BORDER",  x: 4,   y: 156, kind: "detent" },
-    { k: "opac",   label: "OPACITY", x: 114, y: 156, kind: "dial" }
-  ]
-  readonly property int rowW: 98
-  readonly property int rowH: 14
-  function rowAt(cx, cy) {
-    for (var i = 0; i < rowDefs.length; i++) {
-      var r = rowDefs[i]
-      if (cx >= r.x - 2 && cx <= r.x + rowW && cy >= r.y - 3 && cy <= r.y + rowH - 3) return r
-    }
-    return null
-  }
-  // Where a row's meter starts, in cells from the row's left edge.
-  function meterStart(r) { return r.kind === "palette" ? (r.k === "color" ? 38 : 26) : (r.kind === "detent" ? 52 : (r.kind === "dial" ? 46 : 52)) }
-
-  function codeOf(name) { return String(name || "").slice(0, 3).toUpperCase() }
-  function valueText(k) {
-    if (!keyReady(k)) return "N/A"
-    switch (k) {
-    case "color": return codeOf(dots.colorName)
-    case "ptr": return dots.cursorColor === "" ? "MAT" : codeOf(dots.cursorColor)
-    case "space": return { fine: "FINE", normal: "NORM", wide: "WIDE" }[dots.density]
-    case "border": return { normal: "NORM", dots: "DOTS", none: "NONE" }[borderMode]
-    case "bright": return Math.round(dots.brightness * 100) + "%"
-    case "glow": return dots.glowStrength < 0.01 ? "OFF" : Math.round(dots.glowStrength * 100) + "%"
-    case "opac": return ruleLevel + "%"
-    case "work": return dots.workspaceColors ? "ON" : "OFF"
-    case "cursor": return dots.cursor ? "ON" : "OFF"
-    case "ping": return dots.ping !== false ? "ON" : "OFF"
-    }
-    return ""
-  }
-
-  property real ptrX: 160     // the picture's pointer, in cells
-  property real ptrY: 36
-  property real phase: 0
-  Timer {
-    interval: 80; repeat: true
-    running: root.popupOpen && ["ping", "glow", "cursor", "ptr"].indexOf(root.hoverRow) >= 0
-    onTriggered: root.phase += 0.09
-  }
 
   PopupCard {
     id: popup
@@ -520,195 +531,248 @@ BarWidget {
     bar: root.bar
     owner: root
     open: root.popupOpen
-    Aurora { anchors.fill: parent; z: -1; running: root.popupOpen }
     contentWidth: popup.fittedContentWidth(root.wantedWidth)
     contentHeight: popup.fittedContentHeight(board.height)
 
-    // The unlit dots are painted once on their own layer; the lit ones are redrawn on top.
-    Canvas {
-      id: unlit
-      width: board.width; height: board.height
-      readonly property bool round: root.roundDots
-      onRoundChanged: requestPaint()
-      onWidthChanged: requestPaint()
-      onPaint: {
-        var ctx = getContext("2d"), P = board.cell
-        ctx.reset()
-        ctx.fillStyle = "#0b0b0d"; ctx.fillRect(0, 0, width, height)
-        ctx.fillStyle = Qt.rgba(0.54, 0.54, 0.57, 0.14)
-        ctx.beginPath()
-        var rad = P * 0.45, half = P * 0.4
-        for (var y = 0; y < root.gridRows; y++) for (var x = 0; x < root.cols; x++) {
-          var cx = (x + 0.5) * P, cy = (y + 0.5) * P
-          if (root.roundDots) { ctx.moveTo(cx + rad, cy); ctx.arc(cx, cy, rad, 0, 6.2832) }
-          else ctx.rect(cx - half, cy - half, half * 2, half * 2)
-        }
-        ctx.fill()
-      }
-    }
-
-    Canvas {
+    Item {
       id: board
       width: parent.width
       readonly property real cell: width / root.cols   // one grid cell, in logical pixels
       height: cell * root.gridRows
 
-      readonly property string sig: JSON.stringify([root.dots, root.ruleLevel, root.borderMode, root.roundDots,
-                                                    root.accent.toString(), root.hoverRow, Math.round(root.ptrX), Math.round(root.ptrY),
-                                                    Math.round(root.phase * 10), root.fade !== null])
-      onSigChanged: requestPaint()
-      onWidthChanged: requestPaint()
+      // Each cell is painted as a 2x2 block, so the shader always reads the
+      // middle of a solid block whatever the screen scale.
+      Canvas {
+        id: cells
+        width: root.cols * 2
+        height: root.gridRows * 2
+        readonly property string sig: JSON.stringify([root.dots, root.ruleLevel, root.borderMode, root.roundDots,
+                                                      root.accent.toString(), root.hoverRow, root.hoverIdx, root.fade !== null])
+        onSigChanged: requestPaint()
 
-      onPaint: {
-        var ctx = getContext("2d")
-        var COLS = root.cols, ROWS = root.gridRows, P = board.cell
-        var lvl = new Uint8Array(COLS * ROWS), tone = new Array(COLS * ROWS), litCells = []
-        var d = root.dots, acc = root.accent.toString()
-        var names = root.paletteNames()
-        function pal(i) { return d ? d.palette[names[i]] : acc }
-
-        function put(x, y, l, c) {
-          x = Math.floor(x); y = Math.floor(y)
-          if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return
-          var i = y * COLS + x
-          if (l >= lvl[i]) { if (lvl[i] === 0) litCells.push(i); lvl[i] = l; tone[i] = c || null }
-        }
-        function text(str, x, y, l, c) {
-          for (var n = 0; n < str.length; n++) {
-            var g = root.dotFont[str.charAt(n)]
-            if (g) for (var r = 0; r < 7; r++) for (var k = 0; k < 5; k++) if (g[r] & (16 >> k)) put(x + k, y + r, l, c)
-            x += 6
+        onPaint: {
+          var ctx = getContext("2d")
+          ctx.reset()
+          ctx.scale(2, 2)
+          var d = root.dots, acc = root.accent.toString(), ink = "#d8d8de"
+          var names = root.paletteNames(), X = root.ctrlX
+          var groups = {}
+          var ALPHA = [0, 0.32, 0.74, 1]
+          function put(x, y, l, c) {
+            var key = (c || ink) + "|" + l
+            var g = groups[key] || (groups[key] = [])
+            g.push(x, y)
           }
-        }
-        function tw(s) { return s.length * 6 - 1 }
-        function rect(x, y, w, h, l, c) {
-          for (var i = 0; i < w; i++) { put(x + i, y, l, c); put(x + i, y + h - 1, l, c) }
-          for (var j = 0; j < h; j++) { put(x, y + j, l, c); put(x + w - 1, y + j, l, c) }
-        }
-        function block(x, y, w, h, l, c) { for (var j = 0; j < h; j++) for (var i = 0; i < w; i++) put(x + i, y + j, l, c) }
-        function brackets(x, y, w, h, l) {
-          for (var i = 0; i < 3; i++) {
-            put(x + i, y, l); put(x, y + i, l); put(x + w - 1 - i, y, l); put(x + w - 1, y + i, l)
-            put(x + i, y + h - 1, l); put(x, y + h - 1 - i, l); put(x + w - 1 - i, y + h - 1, l); put(x + w - 1, y + h - 1 - i, l)
+          function text(str, x, y, l, c) {
+            for (var n = 0; n < str.length; n++) {
+              var g = root.dotFont[str.charAt(n)]
+              if (g) for (var r = 0; r < 7; r++) for (var k = 0; k < 5; k++) if (g[r] & (16 >> k)) put(x + k, y + r, l, c)
+              x += 6
+            }
           }
-        }
+          function tw(s) { return s.length * 6 - 1 }
+          function rect(x, y, w, h, l, c) {
+            for (var i = 0; i < w; i++) { put(x + i, y, l, c); put(x + i, y + h - 1, l, c) }
+            for (var j = 1; j < h - 1; j++) { put(x, y + j, l, c); put(x + w - 1, y + j, l, c) }
+          }
+          function block(x, y, w, h, l, c) { for (var j = 0; j < h; j++) for (var i = 0; i < w; i++) put(x + i, y + j, l, c) }
+          function rule(x0, x1, y) { for (var x = x0; x < x1; x += 2) put(x, y, 1) }
 
-        function drawRow(r) {
-          var hot = root.hoverRow === r.k, ready = root.keyReady(r.k)
-          var x = r.x, y = r.y
-          text(r.label, x + 2, y, !ready ? 1 : 3)
-          var vt = root.valueText(r.k)
-          var vtone = null
-          if (ready && r.k === "color") vtone = acc
-          if (ready && r.k === "ptr" && d.cursorColor !== "") vtone = d.palette[d.cursorColor]
-          text(vt, x + 96 - tw(vt), y, ready ? 3 : 1, vtone)
-          if (ready) {
-            var x0 = x + root.meterStart(r)
-            if (r.kind === "palette") {
-              var n = r.k === "color" ? names.length : names.length + 1
-              var head = r.k === "color" ? names.indexOf(d.colorName) : (d.cursorColor === "" ? 0 : names.indexOf(d.cursorColor) + 1)
-              for (var i = 0; i < n; i++) {
-                var c = r.k === "color" ? pal(i) : (i === 0 ? null : pal(i - 1))
-                var cx = x0 + i * 2
-                if (i === head) { block(cx - 1, y + 2, 3, 3, 3, c); put(cx, y + 1, 3, c); put(cx, y + 5, 3, c) }
-                else put(cx, y + 3, 2, c)
+          text("OMADOTS", 4, 3, 3, acc)
+          rect(4, 14, 206, 53, 1)
+          for (var si = 0; si < root.sections.length; si++) {
+            var sec = root.sections[si]
+            text(sec.title, 4, sec.y, 2)
+            rule(4 + tw(sec.title) + 4, 210, sec.y + 3)
+          }
+          for (var ri = 0; ri < root.rowDefs.length; ri++) {
+            var row = root.rowDefs[ri], y = row.y, k = row.k
+            var ready = root.keyReady(k), hot = root.hoverRow === k
+            text(row.label, 4, y, !ready ? 1 : (hot ? 3 : 2), hot && ready ? acc : null)
+            if (!ready) { text(k === "opac" ? "NEEDS OMAFADE" : "N/A", X, y, 1); continue }
+            var at = root.currentIndex(k), hi = hot ? root.hoverIdx : -1
+            if (row.kind === "seg") {
+              for (var o = 0; o < row.opts.length; o++) {
+                var sx = X + o * root.segStep, label = row.opts[o], sel = o === at, over = o === hi
+                rect(sx, y - 2, root.segW, 11, sel ? 3 : (over ? 2 : 1), sel ? acc : null)
+                text(label, sx + Math.floor((root.segW - tw(label)) / 2), y, sel ? 3 : (over ? 3 : 2), sel ? acc : null)
               }
-            } else if (r.kind === "dial") {
-              var v = r.k === "bright" ? (d.brightness - 0.2) / 0.8 : (r.k === "glow" ? d.glowStrength : (root.ruleLevel - 15) / 85)
-              var hd = Math.round(v * 10), H = [2,2,3,3,4,4,5,5,6,7,7]
-              for (var a = 0; a < 11; a++) for (var b = 0; b < H[a]; b++) put(x0 + a * 2, y + 6 - b, a <= hd ? 3 : 1)
-            } else if (r.kind === "detent") {
-              var at = r.k === "space" ? ["fine", "normal", "wide"].indexOf(d.density) : ["normal", "dots", "none"].indexOf(root.borderMode)
-              for (var e = 0; e < 3; e++) block(x0 + e * 6, y + 2, 3, 3, e === at ? 3 : 1)
+            } else if (row.kind === "swatch") {
+              var isPtr = k === "ptr", start = isPtr ? X + 43 : X + 3, pitch = isPtr ? 7 : 10, size = isPtr ? 5 : 6
+              if (isPtr) {
+                var mSel = at === 0, mOver = hi === 0
+                rect(X, y - 2, 36, 11, mSel ? 3 : (mOver ? 2 : 1), mSel ? acc : null)
+                text("MATCH", X + 3, y, mSel ? 3 : (mOver ? 3 : 2), mSel ? acc : null)
+              }
+              for (var p = 0; p < names.length; p++) {
+                var idx = isPtr ? p + 1 : p, px = start + p * pitch, col = d.palette[names[p]]
+                var top = y + Math.floor((7 - size) / 2)
+                block(px, top, size, size, idx === at ? 3 : 2, col)
+                if (idx === at) rect(px - 2, top - 2, size + 4, size + 4, 3)
+                else if (idx === hi) rect(px - 2, top - 2, size + 4, size + 4, 1)
+              }
             } else {
-              var on = r.k === "work" ? d.workspaceColors : (r.k === "cursor" ? d.cursor : d.ping !== false)
-              block(x0, y + 2, 3, 3, on ? 3 : 1)
-            }
-          }
-          if (hot) brackets(x - 3, y - 4, root.rowW + 4, 14, 3)
-        }
-
-        // The picture at the top: the wallpaper in miniature.
-        function drawScope() {
-          var sx = 4, sy = 14, sw = 208, sh = 45
-          if (d) {
-            var sp = [3, 4, 6][["fine", "normal", "wide"].indexOf(d.density)] || 4
-            var other = pal((names.indexOf(d.colorName) + 4) % names.length)
-            var base = d.brightness > 0.75 ? 3 : (d.brightness > 0.4 ? 2 : 1)
-            var wx = sx + 10, wy = sy + 8, ww = 84, wh = sh - 16
-            var o = root.ruleLevel / 100
-            var pc = d.cursorColor !== "" ? d.palette[d.cursorColor] : acc
-            for (var j = 2; j < sh - 2; j += sp) for (var i = 2; i < sw - 2; i += sp) {
-              var gx = sx + i, gy = sy + j, l = base, c = (d.workspaceColors && i > sw / 2) ? other : acc
-              if (gx > wx && gx < wx + ww && gy > wy && gy < wy + wh) l = o > 0.85 ? 0 : (o > 0.55 ? 1 : base)
-              if (d.cursor) {
-                var dd = Math.sqrt((gx - root.ptrX) * (gx - root.ptrX) + (gy - root.ptrY) * (gy - root.ptrY))
-                if (dd < 12) {
-                  var ph = d.ping !== false ? Math.sin(6.2832 * (root.phase * 0.7 + ((gx * 12.9 + gy * 78.2) % 1))) : 0.4
-                  if (ph > 0.35) l = 3
-                }
+              var lit = Math.round(root.dialValue(k) * 36)
+              for (var b = 0; b < 37; b++) {
+                var h = 2 + Math.round(b * 5 / 36)
+                for (var j = 0; j < h; j++) put(X + b * 3, y + 6 - j, b <= lit ? 3 : 1, b <= lit ? acc : null)
               }
-              if (l) put(gx, gy, l, c)
-            }
-            if (root.borderMode === "normal") rect(wx, wy, ww, wh, 2, acc)
-            if (root.borderMode === "dots") {
-              for (var bi = 0; bi <= ww; bi += sp) { put(wx + bi, wy, 3, acc); put(wx + bi, wy + wh, 3, acc) }
-              for (var bj = 0; bj <= wh; bj += sp) { put(wx, wy + bj, 3, acc); put(wx + ww, wy + bj, 3, acc) }
-            }
-            if (d.glowStrength > 0.02) for (var t = 1; t <= 9; t++) {
-              var gv = d.glowStrength * (1 - t / 10)
-              put(root.ptrX - t * 2 - 3, root.ptrY, gv > 0.5 ? 3 : (gv > 0.25 ? 2 : 1), acc)
-            }
-            if (d.cursor) {
-              block(root.ptrX - 2, root.ptrY - 2, 5, 5, 3, pc)
-              for (var k = 4; k <= 9; k += 2) { put(root.ptrX + k, root.ptrY, 3, pc); put(root.ptrX - k, root.ptrY, 3, pc); put(root.ptrX, root.ptrY + k, 3, pc); put(root.ptrX, root.ptrY - k, 3, pc) }
+              var vt = root.dialText(k)
+              text(vt, 210 - tw(vt), y, 3, acc)
             }
           }
-          rect(sx, sy, sw, sh, 1)
-        }
+          rule(4, 210, 263)
+          text(root.hintText(), 4, 267, 2)
 
-        // ---- lay everything out
-        text("OMADOTS", 4, 4, 3, acc)
-        var styles = [[false, 186], [true, 200]]
-        for (var si = 0; si < 2; si++) {
-          var round = styles[si][0], sxp = styles[si][1], son = root.roundDots === round
-          rect(sxp - 2, 2, 11, 11, son ? 3 : 1, son ? acc : null)
-          if (round) {
-            var ring = [[2,0],[3,0],[4,0],[1,1],[5,1],[0,2],[6,2],[0,3],[6,3],[0,4],[6,4],[1,5],[5,5],[2,6],[3,6],[4,6]]
-            for (var q = 0; q < ring.length; q++) put(sxp + ring[q][0], 3 + ring[q][1], son ? 3 : 2, son ? acc : null)
-            block(sxp + 2, 5, 3, 3, son ? 3 : 2, son ? acc : null)
-          } else block(sxp + 1, 4, 5, 5, son ? 3 : 2, son ? acc : null)
-        }
-        drawScope()
-        text("DOTS", 4, 62, 3); for (var h1 = 30; h1 < 100; h1 += 2) put(h1, 65, 1)
-        text("POINTER", 114, 62, 3); for (var h2 = 146; h2 < 212; h2 += 2) put(h2, 65, 1)
-        text("WINDOWS", 4, 142, 3); for (var h3 = 48; h3 < 212; h3 += 2) put(h3, 145, 1)
-        for (var ri = 0; ri < root.rowDefs.length; ri++) drawRow(root.rowDefs[ri])
-        block(6, 183, 2, 2, 3); text("PWR", 12, 181, 2)
-        block(40, 183, 2, 2, 3, "#4ae27a"); text("RDY", 46, 181, 2)
-        var plate = "DM-1.2 SER 0017"; text(plate, 212 - tw(plate), 181, 2)
-        for (var f = 4; f < 212; f += 2) put(f, 175, 1)
-
-        // ---- paint: one path per brightness and color
-        ctx.reset()
-        var ALPHA = [0.14, 0.34, 0.75, 1], groups = {}
-        for (var li = 0; li < litCells.length; li++) {
-          var idx = litCells[li]
-          var gl = lvl[idx], gc = tone[idx] || acc, key = gl + gc
-          if (!groups[key]) groups[key] = { l: gl, c: gc, cells: [] }
-          groups[key].cells.push(idx)
-        }
-        var rad = P * 0.52, half = P * 0.46
-        for (var gk in groups) {
-          var grp = groups[gk], col = Qt.color(grp.c)
-          ctx.fillStyle = Qt.rgba(col.r, col.g, col.b, ALPHA[grp.l])
-          ctx.beginPath()
-          for (var m = 0; m < grp.cells.length; m++) {
-            var cell = grp.cells[m], cx = (cell % COLS + 0.5) * P, cy = (Math.floor(cell / COLS) + 0.5) * P
-            if (root.roundDots) { ctx.moveTo(cx + rad, cy); ctx.arc(cx, cy, rad * (grp.l === 3 ? 1 : 0.9), 0, 6.2832) }
-            else ctx.rect(cx - half, cy - half, half * 2, half * 2)
+          for (var key in groups) {
+            var parts = key.split("|"), qc = Qt.color(parts[0]), g = groups[key]
+            ctx.fillStyle = Qt.rgba(qc.r, qc.g, qc.b, ALPHA[Number(parts[1])])
+            for (var q = 0; q < g.length; q += 2) ctx.fillRect(g[q], g[q + 1], 1, 1)
           }
-          ctx.fill()
+        }
+      }
+      ShaderEffectSource {
+        id: cellsTexture
+        sourceItem: cells
+        hideSource: true
+        smooth: false
+      }
+      ShaderEffect {
+        anchors.fill: parent
+        property var source: cellsTexture
+        property size grid: Qt.size(root.cols, root.gridRows)
+        property size size: Qt.size(width, height)
+        property real dpr: root.dpr
+        property real squareDots: root.roundDots ? 0 : 1
+        property vector4d unlit: Qt.vector4d(0.075, 0.075, 0.08, 0.14)
+        property vector4d base: Qt.vector4d(0.043, 0.043, 0.051, 1)
+        fragmentShader: Qt.resolvedUrl("shaders/panelgrid.frag.qsb")
+      }
+
+      // A window onto the wallpaper, drawn by the desktop's own shader at its
+      // real size, with a window on it. Move the pointer over it to try the
+      // trail; at rest it pings the way the desktop does.
+      Item {
+        id: preview
+        x: 5 * board.cell
+        y: 15 * board.cell
+        width: 204 * board.cell
+        height: 51 * board.cell
+        clip: true
+
+        property real now: Date.now()
+        property real lastMove: Date.now()
+        property bool inside: false
+        property point pointer: restPoint
+        readonly property point restPoint: Qt.point(width * 0.74, height * 0.55)
+        property var trail: []
+        function note(x, y) {
+          var t = Date.now()
+          pointer = Qt.point(x, y); lastMove = t; now = t
+          var last = trail.length ? trail[0] : null
+          if (last && Math.abs(last.x - x) + Math.abs(last.y - y) < 8) {
+            var head = trail.slice(); head[0] = { x: x, y: y, t: t }; trail = head
+          } else trail = [{ x: x, y: y, t: t }].concat(trail).slice(0, 12)
+        }
+        function leave() { inside = false; pointer = restPoint; trail = []; lastMove = Date.now() }
+        Connections {
+          target: root
+          function onPopupOpenChanged() { if (root.popupOpen) preview.leave() }
+        }
+
+        readonly property bool cursorOn: root.dotsReady && root.dots.cursor
+        readonly property real restFor: now - lastMove
+        readonly property real pingAge: root.dotsReady && root.dots.ping !== false ? (restFor - 700) % 7000 : restFor - 700
+        readonly property bool pulsing: cursorOn && restFor > 700 && pingAge < 4000
+        readonly property real pulseNow: !pulsing ? 0
+          : 0.7 * Math.min(1, pingAge / 300) * Math.min(1, (4000 - pingAge) / 500)
+              * (0.5 - 0.5 * Math.cos(2 * Math.PI * pingAge / 1800))
+        readonly property bool live: root.popupOpen && root.dotsReady
+          && (restFor < 1600 || pulsing || (trail.length > 0 && now - trail[0].t < 420))
+        Timer { interval: 33; repeat: true; running: preview.live; onTriggered: preview.now = Date.now() }
+        Timer { interval: 250; repeat: true; running: root.popupOpen && root.dotsReady && !preview.live; onTriggered: preview.now = Date.now() }
+
+        readonly property rect win: Qt.rect(Math.round(width * 0.05), Math.round(height * 0.2),
+                                            Math.round(width * 0.42), Math.round(height * 0.6))
+        ShaderEffect {
+          id: field
+          anchors.fill: parent
+          visible: root.dotsReady
+          property real intensity: 7.0
+          property real level: root.dotsReady ? root.dots.brightness : 1
+          property real dotScale: 1.4
+          property real glowStrength: root.dotsReady ? root.dots.glowStrength : 0.5
+          property real squareDots: root.roundDots ? 0 : 1
+          property real ringK: root.borderMode === "dots" ? 1 : 0
+          Behavior on ringK { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+          property vector4d winRect: Qt.vector4d(preview.win.x, preview.win.y, preview.win.width, preview.win.height)
+          function tp(i) { var p = preview.trail[i]; return p ? Qt.point(p.x, p.y) : Qt.point(-9999, -9999) }
+          function ta(i) { var p = preview.trail[i]; return p ? Math.max(0, Math.min(1, (preview.now - p.t) / 420)) : 1 }
+          property vector4d trail01: Qt.vector4d(tp(0).x, tp(0).y, tp(1).x, tp(1).y)
+          property vector4d trail23: Qt.vector4d(tp(2).x, tp(2).y, tp(3).x, tp(3).y)
+          property vector4d trail45: Qt.vector4d(tp(4).x, tp(4).y, tp(5).x, tp(5).y)
+          property vector4d trail67: Qt.vector4d(tp(6).x, tp(6).y, tp(7).x, tp(7).y)
+          property vector4d trail89: Qt.vector4d(tp(8).x, tp(8).y, tp(9).x, tp(9).y)
+          property vector4d trailAB: Qt.vector4d(tp(10).x, tp(10).y, tp(11).x, tp(11).y)
+          property vector4d age0123: Qt.vector4d(ta(0), ta(1), ta(2), ta(3))
+          property vector4d age4567: Qt.vector4d(ta(4), ta(5), ta(6), ta(7))
+          property vector4d age89AB: Qt.vector4d(ta(8), ta(9), ta(10), ta(11))
+          property real spacing: root.dotsReady ? ({ fine: 5, normal: 7, wide: 10 })[root.dots.density] : 7
+          property real dpr: root.dpr
+          property size size: Qt.size(width, height)
+          property point mouse: preview.pointer
+          property real mouseK: preview.restFor < 700 ? 1 : 0
+          Behavior on mouseK { NumberAnimation { duration: field.mouseK > 0.5 ? 450 : 160; easing.type: Easing.OutCubic } }
+          property real pulse: preview.pulseNow
+          property real pulseT: preview.pingAge / 1000
+          property real heat: preview.restFor > 700 ? 1 : 0
+          Behavior on heat { NumberAnimation { duration: field.heat < 0.5 ? 900 : 300; easing.type: Easing.OutCubic } }
+          property color tint: root.accent
+          fragmentShader: Qt.resolvedUrl("shaders/dotfield.frag.qsb")
+        }
+
+        // The window: its body takes the opacity rule; LINE draws Hyprland's border.
+        Item {
+          x: preview.win.x; y: preview.win.y; width: preview.win.width; height: preview.win.height
+          visible: root.dotsReady
+          Rectangle {
+            anchors.fill: parent
+            color: "#141417"
+            opacity: root.ruleLevel / 100
+            Column {
+              x: Style.space(8); y: Style.space(8); spacing: Style.space(5)
+              Repeater {
+                model: [0.7, 0.45, 0.6, 0.3]
+                Rectangle { required property real modelData; width: preview.win.width * modelData; height: Style.space(2); radius: 1; color: root.ink; opacity: 0.35 }
+              }
+            }
+          }
+          Rectangle {
+            anchors.fill: parent
+            visible: root.borderMode === "normal"
+            color: "transparent"
+            border.width: Math.max(1, Style.space(2))
+            border.color: root.ink
+            opacity: 0.8
+          }
+        }
+
+        // The resting dot pointer (when hovering, the real one is right here).
+        Item {
+          visible: preview.cursorOn && !preview.inside
+          readonly property real s: Style.space(22) / 32
+          x: preview.restPoint.x - 16 * s; y: preview.restPoint.y - 16 * s
+          Repeater {
+            model: root.cursorSprite
+            Rectangle {
+              required property var modelData
+              readonly property real s: parent.s
+              x: (modelData.x - modelData.r) * s; y: (modelData.y - modelData.r) * s
+              width: 2 * modelData.r * s; height: width; radius: width / 2
+              opacity: modelData.o
+              color: root.dotsReady && root.dots.cursorColor !== "" ? root.dots.palette[root.dots.cursorColor] : root.accent
+            }
+          }
         }
       }
 
@@ -716,38 +780,32 @@ BarWidget {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton
-        cursorShape: root.hoverRow === "" ? Qt.ArrowCursor
-          : (root.rowAt(mouseX / board.cell, mouseY / board.cell) && root.rowAt(mouseX / board.cell, mouseY / board.cell).kind === "switch" ? Qt.PointingHandCursor : Qt.SizeVerCursor)
-        onPositionChanged: function(m) {
-          var cx = m.x / board.cell, cy = m.y / board.cell
-          var r = root.rowAt(cx, cy)
-          root.hoverRow = r ? r.k : ""
-          if (cx >= 4 && cx <= 212 && cy >= 14 && cy <= 59) {
-            root.ptrX = root.clamp(cx, 16, 200); root.ptrY = root.clamp(cy, 22, 51)
-          }
-          // Hovering a color dot previews that color on the wallpaper.
-          if (r && r.k === "color" && root.dotsReady) {
-            var n = root.paletteNames()
-            root.previewColor(n[root.clamp(Math.round((cx - r.x - root.meterStart(r)) / 2), 0, n.length - 1)])
-          } else root.previewColor("")
+        property string dragKey: ""
+        function cellOf(m) { return [m.x / board.cell, m.y / board.cell] }
+        function track(m) {
+          var c = cellOf(m), t = root.targetAt(c[0], c[1])
+          root.hoverRow = t ? t.k : ""
+          root.hoverIdx = t ? t.i : -1
+          var px = m.x - preview.x, py = m.y - preview.y
+          if (px >= 0 && py >= 0 && px <= preview.width && py <= preview.height) { preview.inside = true; preview.note(px, py) }
+          else if (preview.inside) preview.leave()
+          cursorShape = t && t.i !== -1 ? Qt.PointingHandCursor : Qt.ArrowCursor
         }
-        onExited: { root.hoverRow = ""; root.previewColor("") }
+        onPositionChanged: function(m) {
+          track(m)
+          if (dragKey !== "") root.setDial(dragKey, root.clamp((m.x / board.cell - root.ctrlX) / root.dialW, 0, 1))
+        }
+        onPressed: function(m) {
+          var c = cellOf(m), t = root.targetAt(c[0], c[1])
+          if (!t) return
+          if (t.i === -2) { dragKey = t.k; root.setDial(t.k, root.clamp((c[0] - root.ctrlX) / root.dialW, 0, 1)) }
+          else if (t.i >= 0) root.pick(t.k, t.i)
+        }
+        onReleased: dragKey = ""
         onWheel: function(wheel) {
           var px = wheel.pixelDelta.y !== 0
           root.wheelGesture(px ? wheel.pixelDelta.y : wheel.angleDelta.y, px, wheel.phase === Qt.ScrollMomentum)
           wheel.accepted = true
-        }
-        onClicked: function(m) {
-          var cx = m.x / board.cell, cy = m.y / board.cell
-          if (cy < 14) {   // the dot-shape switch at the top right
-            if (cx >= 184 && cx <= 195) root.setShape(false)
-            else if (cx >= 198 && cx <= 209) root.setShape(true)
-            return
-          }
-          var r = root.rowAt(cx, cy)
-          if (!r) return
-          if (r.kind === "switch") root.flipKey(r.k)
-          else root.meterPick(r.k, root.clamp((cx - r.x - root.meterStart(r)) / (r.kind === "palette" ? (r.k === "color" ? 26 : 28) : (r.kind === "dial" ? 21 : 17)), 0, 1))
         }
       }
     }

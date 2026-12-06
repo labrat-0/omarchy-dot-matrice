@@ -35,21 +35,20 @@ Item {
     "sand": "#e6c9a0", "dusk-blue": "#7f9bd6"
   })
   property string backgroundPath: ""
-  readonly property string chosenColor: {
+  // The color comes from the theme background's file name (NN-<color>.png).
+  readonly property string backgroundName: {
     var m = /\/\d+-([a-z-]+)\.[a-z]+$/.exec(backgroundPath)
-    return m && palette[m[1]] ? palette[m[1]] : palette["white"]
+    return m && palette[m[1]] ? m[1] : "white"
   }
-  // A preview shows another palette color on the live dots without touching
-  // the theme background (OmaDots sets it while a swatch is hovered). It
-  // clears itself unless refreshed, so it can never get stuck.
-  property string previewName: ""
-  readonly property string dotColor: previewName !== "" && palette[previewName] ? palette[previewName] : chosenColor
-  function setPreview(name) {
-    name = String(name || "")
-    previewName = palette[name] ? name : ""
-    if (previewName !== "") previewExpiry.restart(); else previewExpiry.stop()
-  }
-  Timer { id: previewExpiry; interval: 4000; onTriggered: root.previewName = "" }
+  // A color picked in the panel shows on the dots at once. The theme background
+  // follows a moment after the last pick (switching it takes a moment), and once
+  // it has, the dots read their color from it again. If the switch never lands,
+  // the pick lapses back to the background's color.
+  property string pickedName: ""
+  readonly property string colorName: pickedName !== "" && palette[pickedName] ? pickedName : backgroundName
+  readonly property string dotColor: palette[colorName]
+  onBackgroundNameChanged: if (backgroundName === pickedName) pickedName = ""
+  Timer { id: pickLapse; interval: 8000; onTriggered: root.pickedName = "" }
   readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy/current"
 
   Process {
@@ -89,7 +88,7 @@ Item {
   // is written when that directory is unknown. Only "#rrggbb" ever goes in.
   readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
   // With workspace colors on, panels follow the focused workspace's color.
-  readonly property string focusedColor: previewName === "" && workspaceColors && Hyprland.focusedWorkspace
+  readonly property string focusedColor: workspaceColors && Hyprland.focusedWorkspace
     ? colorForWorkspace(Hyprland.focusedWorkspace.id) : dotColor
   readonly property string sharedColor: themeActive && backgroundPath !== "" && /^#[0-9a-f]{6}$/.test(focusedColor) ? focusedColor : ""
   onSharedColorChanged: if (runtimeDir.charAt(0) === "/") colorFile.setText(sharedColor + "\n")
@@ -264,28 +263,32 @@ Item {
       palette: root.palette, themeActive: root.themeActive })
   }
 
-  // The color is the theme's background: pick the file named for it.
-  readonly property string colorName: {
-    var m = /\/\d+-([a-z-]+)\.[a-z]+$/.exec(backgroundPath)
-    return m && palette[m[1]] ? m[1] : "white"
-  }
-  property string queuedColor: ""
-  property string pendingColor: ""
+  // Picking a color: the dots change now; the background file is looked up and
+  // set a moment after the last pick, so stepping through colors stays smooth.
   function setColor(name) {
     name = String(name || "")
     if (!palette[name] || !root.themeActive) return "no"
-    if (findBackground.running) { root.queuedColor = name; return "ok" }   // the latest wish runs next
-    root.pendingColor = name
-    findBackground.command = ["/usr/bin/find", "-L", root.stateDir + "/theme/backgrounds", "-maxdepth", "1",
-                              "-type", "f", "-regextype", "posix-extended",
-                              "-regex", ".*/[0-9]+-" + name + "\\.(png|jpg|jpeg|webp)"]
-    findBackground.running = true
+    root.pickedName = name === root.backgroundName ? "" : name
+    pickLapse.restart()
+    commitColor.restart()
     return "ok"
+  }
+  Timer {
+    id: commitColor
+    interval: 600
+    onTriggered: {
+      if (findBackground.running) { restart(); return }
+      var name = root.colorName
+      if (name === root.backgroundName) return
+      findBackground.command = ["/usr/bin/find", "-L", root.stateDir + "/theme/backgrounds", "-maxdepth", "1",
+                                "-type", "f", "-regextype", "posix-extended",
+                                "-regex", ".*/[0-9]+-" + name + "\\.(png|jpg|jpeg|webp)"]
+      findBackground.running = true
+    }
   }
   Process {
     id: findBackground
     clearEnvironment: true
-    onExited: if (root.queuedColor !== "") { var next = root.queuedColor; root.queuedColor = ""; root.setColor(next) }
     stdout: StdioCollector {
       id: foundOut
       onStreamFinished: {
@@ -313,8 +316,7 @@ Item {
     }
     function setCursor(value: string): string { root.dotCursor = value === "on"; return root.settingsJson() }
     function setGlowStrength(value: string): string { root.glowStrength = root.clampNumber(value, 0, 1, root.glowStrength); return root.settingsJson() }
-    function setColor(name: string): string { root.setPreview(""); return root.setColor(name) }
-    function setPreview(name: string): string { root.setPreview(name); return root.previewName || "off" }
+    function setColor(name: string): string { return root.setColor(name) }
     function setDensity(name: string): string { if (root.densities[name]) root.density = name; return root.settingsJson() }
     function setWorkspaceColors(state: string): string { if (state === "on" || state === "off") root.workspaceColors = state === "on"; return root.settingsJson() }
   }
@@ -411,7 +413,7 @@ Item {
         // The cursor fades are the effect itself (dots settle back), cost nothing
         // while the mouse is still.
         Behavior on heat { NumberAnimation { duration: field.heat < 0.5 ? 900 : 300; easing.type: Easing.OutCubic } }
-        property color tint: root.previewName === "" && root.workspaceColors && win.workspace
+        property color tint: root.workspaceColors && win.workspace
           ? root.colorForWorkspace(win.workspace.id) : root.dotColor
         fragmentShader: Qt.resolvedUrl("shaders/dotfield.frag.qsb")
 
