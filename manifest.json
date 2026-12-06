@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "io.github.labrat-0.dot-matrice",
-  "name": "Dot Matrice",
+  "name": "OmaDots",
   "version": "1.2.0",
   "author": "mick 'labrat' donahue",
   "license": "MIT",
@@ -15,7 +15,7 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "Dot Matrice",
+    "displayName": "OmaDots",
     "description": "Dots and window transparency in one panel.",
     "category": "Appearance",
     "allowMultiple": false,

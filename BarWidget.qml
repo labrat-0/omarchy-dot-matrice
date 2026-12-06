@@ -222,7 +222,7 @@ BarWidget {
     var parts = []
     if (dotsReady) parts.push(titleCase(dots.colorName) + " dots")
     if (fadeReady) parts.push(video ? "video, solid" : (fade.opaque ? "opaque" : fade.level + "% window"))
-    return "Dot Matrice" + (parts.length ? " · " + parts.join(" · ") : "")
+    return "OmaDots" + (parts.length ? " · " + parts.join(" · ") : "")
   }
 
   // Live preview of a hovered color on the wallpaper; "" clears it. Refreshed
@@ -302,7 +302,7 @@ BarWidget {
         Text {
           id: headTitle
           textFormat: Text.PlainText
-          text: "DOT MATRICE"
+          text: "OMADOTS"
           color: root.ink
           font.family: root.face
           font.pixelSize: Style.font.caption
