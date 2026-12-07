@@ -10,7 +10,7 @@ import qs.Commons
 // full screen on the desktop layer. It exists only while the theme is active.
 // Like the site, the dots follow the mouse anywhere on screen: the cursor
 // position comes from Hyprland's request socket (30 times a second while the
-// pointer moves, 10 while it rests, no process spawned), so it works over
+// pointer moves, 4 while it rests, no process spawned), so it works over
 // windows too. Unlike the site there are no
 // background waves: the grid stays still and straight, only the dots near the
 // pointer brighten and move aside, then settle back. It redraws at 30 fps only
@@ -30,15 +30,15 @@ Item {
   readonly property bool fullTheme: String(themeFile.text()).trim() === themeSlug
   // The master switch: off puts everything back to normal (no dots, the normal
   // pointer, the theme's border and gap, solid windows) and keeps the settings.
-  property bool enabled: true
+  property bool powered: true
   // Brightness 0 turns the dots off (the pointer, borders and opacity keep working).
-  readonly property bool wallpaperOn: enabled && brightness > 0
+  readonly property bool wallpaperOn: powered && brightness > 0
 
   // The dot color follows the selected theme background: each background is
   // named for its color (01-white.png ... 18-ash.png). Omarchy replaces the
   // `background` link when you switch, so watching its folder (no polling)
   // tells us to read the link again.
-  readonly property var palette: ({
+  readonly property var dotPalette: ({
     "white": "#f4f4f5", "ice-blue": "#6fd0ff", "sage": "#8fe57a", "amber": "#ffb52e",
     "soft-violet": "#b19bff", "purple": "#a45cff", "rose": "#ff7ab8", "teal": "#2fe6d2",
     "mint": "#6dffc9", "coral": "#ff7a5c", "steel": "#8fb4e8", "red": "#ff4d5a",
@@ -49,7 +49,7 @@ Item {
   // The color comes from the theme background's file name (NN-<color>.png).
   readonly property string backgroundName: {
     var m = /\/\d+-([a-z-]+)\.[a-z]+$/.exec(backgroundPath)
-    return m && palette[m[1]] ? m[1] : "white"
+    return m && dotPalette[m[1]] ? m[1] : "white"
   }
   // A color picked in the panel shows on the dots at once. The theme background
   // follows a moment after the last pick (switching it takes a moment), and once
@@ -57,9 +57,9 @@ Item {
   // the pick lapses back to the background's color.
   property string pickedName: ""
   property string overlayColor: ""   // under other themes: "" follows the theme's accent
-  readonly property string colorName: fullTheme ? (pickedName !== "" && palette[pickedName] ? pickedName : backgroundName)
-    : (palette[overlayColor] ? overlayColor : "")
-  readonly property string dotColor: colorName !== "" ? palette[colorName] : accentHex
+  readonly property string colorName: fullTheme ? (pickedName !== "" && dotPalette[pickedName] ? pickedName : backgroundName)
+    : (dotPalette[overlayColor] ? overlayColor : "")
+  readonly property string dotColor: colorName !== "" ? dotPalette[colorName] : accentHex
   readonly property string accentHex: {
     var m = /^\s*accent\s*=\s*"(#[0-9a-fA-F]{6})"/m.exec(String(themeColors.text()).slice(0, 16384))
     return m ? m[1].toLowerCase() : "#f4f4f5"
@@ -155,7 +155,7 @@ Item {
   // Dot shape: round (soft) or square (block).
   property bool squareDots: false
   readonly property string cursorHex: {
-    var c = palette[cursorColor] ? palette[cursorColor] : dotColor
+    var c = dotPalette[cursorColor] ? dotPalette[cursorColor] : dotColor
     return String(c).replace("#", "")
   }
   readonly property string cursorHelper: {
@@ -181,9 +181,9 @@ Item {
   }
   // Start and stop with the switch; a new color restarts it, after the old one
   // has put the default pointer back, so it redraws in the new color.
-  function syncCursor() { cursorProc.running = enabled && dotCursor && cursorHelper !== "" }
+  function syncCursor() { cursorProc.running = powered && dotCursor && cursorHelper !== "" }
   onDotCursorChanged: syncCursor()
-  onEnabledChanged: { syncCursor(); syncOpacity() }
+  onPoweredChanged: { syncCursor(); syncOpacity() }
   onCursorHexChanged: if (dotCursor) { cursorProc.running = false; cursorRestart.restart() }
   Timer { id: cursorRestart; interval: 500; repeat: false; onTriggered: root.syncCursor() }
   Process {
@@ -253,11 +253,12 @@ Item {
     }
   }
 
-  // 30 times a second while the pointer moved in the last two seconds, 10 times
-  // a second while it rests (a first move then starts the trail within 0.1 s).
+  // 30 times a second while the pointer moved in the last two seconds, 4 times
+  // a second while it rests (a first move then starts the trail within 0.25 s;
+  // asking more often at rest cost a few percent of a core for nothing).
   property real polledAt: 0
   Timer {
-    interval: root.polledAt - root.lastMove < 2000 ? 33 : 100
+    interval: root.polledAt - root.lastMove < 2000 ? 33 : 250
     repeat: true
     running: root.wallpaperOn
     onTriggered: { root.polledAt = Date.now(); cursorQuery.ask() }
@@ -280,7 +281,7 @@ Item {
   // wanted is set again. The gap's other sides are read from Hyprland while
   // untouched, and kept in the runtime folder so a restarted shell knows them.
   // At start it waits a moment, so the saved mode arrives first.
-  readonly property bool nativeHidden: enabled && borderMode !== "line"
+  readonly property bool nativeHidden: powered && borderMode !== "line"
   readonly property bool topGapOpen: borderMode === "dots" && wallpaperOn
   property var themeGaps: null         // [top, right, bottom, left], logical px
   property bool nativeTouched: false   // the wallpaper has changed them since the last reload
@@ -377,6 +378,7 @@ Item {
   Connections {
     target: Hyprland
     function onRawEvent(event) {
+      root.noteActivity()
       if (root.opacityEvents[event.name]) root.syncOpacity()
       if (event.name.indexOf("monitor") === 0) monitorsQuery.ask()
       if (event.name !== "configreloaded") return
@@ -401,11 +403,20 @@ Item {
 
   HyprQuery { id: focusQuery; request: "j/activewindow"; onAnswered: function(w) { root.noteFocus(w) } }
 
+  // Windows only move after something happens (a Hyprland event, the pointer
+  // moving), so it is asked 12 times a second for a moment after that, and once a
+  // second otherwise (which still catches the rare keyboard-only resize).
+  property real activeAt: 0
+  function noteActivity() {
+    activeAt = Date.now()
+    if (focusTimer.running && focusTimer.interval !== 80) { focusTimer.interval = 80; focusTimer.restart(); focusQuery.ask() }
+  }
   Timer {
+    id: focusTimer
     interval: 80
     repeat: true
     running: root.wallpaperOn && root.dotBorder
-    onTriggered: focusQuery.ask()
+    onTriggered: { focusQuery.ask(); interval = Date.now() - root.activeAt < 1500 ? 80 : 1000 }
   }
 
   // Is the resting pointer over a window? Then the wallpaper's ping is hidden
@@ -428,7 +439,7 @@ Item {
   }
   HyprQuery { id: clientsQuery; request: "j/clients"; limit: 262144; onAnswered: function(list) { root.noteClients(list) } }
   function checkCovered() { if (dotCursor && pingEvery > 0) clientsQuery.ask() }
-  onLastMoveChanged: { pointerCovered = false; restCheck.restart() }
+  onLastMoveChanged: { pointerCovered = false; restCheck.restart(); noteActivity() }
   Timer { id: restCheck; interval: 600; onTriggered: root.checkCovered() }
 
   // `omarchy-shell io.github.labrat-0.dot-matrice status` for troubleshooting.
@@ -454,10 +465,10 @@ Item {
   // from the theme's current color, so workspace 1 keeps today's look.
   property bool workspaceColors: false
   function colorForWorkspace(id) {
-    var keys = Object.keys(palette)
+    var keys = Object.keys(dotPalette)
     var start = Math.max(0, keys.indexOf(colorName))
     var n = Math.max(1, Math.round(Number(id) || 1))
-    return palette[keys[(start + n - 1) % keys.length]]
+    return dotPalette[keys[(start + n - 1) % keys.length]]
   }
 
 
@@ -470,9 +481,9 @@ Item {
   function settingsJson() {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
       workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", pattern: root.pattern, border: root.dotBorder, borderMode: root.borderMode,
-      color: root.colorName, colors: Object.keys(root.palette),
-      palette: root.palette, fullTheme: root.fullTheme, overlayColor: root.overlayColor,
-      opacity: root.opacityLevel, opacityHere: root.opacityHere, enabled: root.enabled })
+      color: root.colorName, colors: Object.keys(root.dotPalette),
+      palette: root.dotPalette, fullTheme: root.fullTheme, overlayColor: root.overlayColor,
+      opacity: root.opacityLevel, opacityHere: root.opacityHere, enabled: root.powered })
   }
 
   // Picking a color: the dots change now; the background file is looked up and
@@ -480,11 +491,11 @@ Item {
   function setColor(name) {
     name = String(name || "")
     if (!root.fullTheme) {   // an overlay: just the dots, the theme's wallpaper stays
-      if (name !== "" && name !== "theme" && !palette[name]) return "no"
-      root.overlayColor = palette[name] ? name : ""
+      if (name !== "" && name !== "theme" && !dotPalette[name]) return "no"
+      root.overlayColor = dotPalette[name] ? name : ""
       return "ok"
     }
-    if (!palette[name]) return "no"
+    if (!dotPalette[name]) return "no"
     root.pickedName = name === root.backgroundName ? "" : name
     pickLapse.restart()
     commitColor.restart()
@@ -566,7 +577,7 @@ Item {
       for (var i = 0; i < list.length; i++) {
         var c = list[i], addr = String(c && c.address || "")
         if (!/^0x[0-9a-fA-F]{1,16}$/.test(addr) || c.mapped === false) continue
-        var want = root.opacityHere && root.enabled && !root.keepSolid(c) ? root.opacityLevel : 100
+        var want = root.opacityHere && root.powered && !root.keepSolid(c) ? root.opacityLevel : 100
         var had = root.opacityApplied[addr]
         if (want < 100 || had !== undefined) next[addr] = want
         if (had !== want && (want < 100 || had !== undefined)) lines = lines.concat(root.levelLines(addr, want))
@@ -631,10 +642,10 @@ Item {
       var n = value === "on" ? 7 : (value === "off" ? 0 : Number(value))
       if ([0, 5, 7, 10].indexOf(n) >= 0) pingEvery = n
       break
-    case "cursorColor": if (value === "match" || value === "" || palette[value]) cursorColor = palette[value] ? value : ""; break
+    case "cursorColor": if (value === "match" || value === "" || dotPalette[value]) cursorColor = dotPalette[value] ? value : ""; break
     case "color": setColor(value); break
-    case "overlayColor": overlayColor = palette[value] ? value : ""; break
-    case "enabled": if (flag >= 0) enabled = flag === 1; break
+    case "overlayColor": overlayColor = dotPalette[value] ? value : ""; break
+    case "enabled": if (flag >= 0) powered = flag === 1; break
     }
     return settingsJson()
   }

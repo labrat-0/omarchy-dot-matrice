@@ -178,7 +178,7 @@ shell restarts; the panel keeps the saved copy.
 
 Nothing ticks while the desktop is still. The wallpaper redraws at 30 fps while the mouse moves and
 for a moment after, and at 20 fps during a ping, then holds a still frame. The pointer position
-comes from Hyprland's own socket (30 times a second while it moves, 10 while it rests), so no
+comes from Hyprland's own socket (30 times a second while it moves, 4 while it rests), so no
 process is spawned for it, and the panel's tiles cost nothing while it is closed.
 
 ## Works with OmaFade

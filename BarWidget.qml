@@ -38,8 +38,8 @@ BarWidget {
     brightness: svc.brightness, glowStrength: svc.glowStrength, density: svc.density, pattern: svc.pattern,
     workspaceColors: svc.workspaceColors, cursor: svc.dotCursor, border: svc.borderMode,
     ping: svc.pingEvery, cursorColor: svc.cursorColor, square: svc.squareDots,
-    colorName: svc.colorName, palette: svc.palette, dotColor: svc.dotColor, fullTheme: svc.fullTheme,
-    overlayColor: svc.overlayColor, opacity: svc.opacityLevel, opacityHere: svc.opacityHere, enabled: svc.enabled
+    colorName: svc.colorName, palette: svc.dotPalette, dotColor: svc.dotColor, fullTheme: svc.fullTheme,
+    overlayColor: svc.overlayColor, opacity: svc.opacityLevel, opacityHere: svc.opacityHere, enabled: svc.powered
   } : null
   readonly property bool dotsReady: dots !== null
   readonly property bool powered: !dots || dots.enabled
@@ -488,8 +488,8 @@ BarWidget {
       intensity: 0.75
       waves: 0.7
       sway: 0.2
-      // The waves are slow, so 30 frames a second is plenty.
-      Timer { interval: 33; repeat: true; running: root.popupOpen; onTriggered: parent.time = (parent.time + 0.033) % 3600 }
+      // The waves are slow, so 20 frames a second is plenty.
+      Timer { interval: 50; repeat: true; running: root.popupOpen; onTriggered: parent.time = (parent.time + 0.05) % 3600 }
     }
 
     Column {
