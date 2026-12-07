@@ -66,14 +66,14 @@ BarWidget {
   function restoreSaved() {
     if (restored || !svc) return
     restored = true
-    svc.apply("brightness", num(setting("dotBrightness", 1), 1, 0, 1))
-    svc.apply("glowStrength", num(setting("dotGlowStrength", 1), 1, 0, 1.5))
-    svc.apply("density", String(setting("dotDensity", "normal")))
-    svc.apply("pattern", String(setting("dotPattern", "square")))
+    svc.apply("brightness", num(setting("dotBrightness", 0.4), 0.4, 0, 1))
+    svc.apply("glowStrength", num(setting("dotGlowStrength", 0.75), 0.75, 0, 1.5))
+    svc.apply("density", String(setting("dotDensity", "fine")))
+    svc.apply("pattern", String(setting("dotPattern", "honeycomb")))
     svc.apply("workspaceColors", setting("dotWorkspaceColors", false) === true)
     svc.apply("cursor", setting("dotCursor", false) === true)
     // Older saves kept only whether the dot border was on.
-    var border = String(setting("dotBorderMode", setting("dotBorder", false) === true ? "dots" : "line"))
+    var border = String(setting("dotBorderMode", setting("dotBorder", true) === false ? "line" : "dots"))
     svc.apply("border", border)
     var ping = setting("dotPing", 7)
     svc.apply("ping", ping === true ? 7 : (ping === false ? 0 : String(ping)))
@@ -81,8 +81,8 @@ BarWidget {
     svc.apply("cursorColor", String(setting("dotCursorColor", "")))
     svc.apply("overlayColor", String(setting("dotOverlayColor", "")))
     svc.apply("enabled", setting("dotEnabled", true) !== false)
-    // Windows start at 80% the first time, so the dots show through them.
-    svc.apply("opacity", num(setting("dotOpacity", 80), 80, 50, 100))
+    // Windows start at 70% the first time, so the dots show through them.
+    svc.apply("opacity", num(setting("dotOpacity", 70), 70, 50, 100))
   }
   // The shell replaces this widget's whole entry on every write, so the full
   // set is always written. Saving makes the whole bar re-read its config, so it

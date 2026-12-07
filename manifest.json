@@ -21,11 +21,13 @@
     "allowMultiple": false,
     "defaultSection": "centerEnd",
     "defaults": {
-      "dotBrightness": 1,
-      "dotGlowStrength": 1,
-      "dotDensity": "normal",
+      "dotBrightness": 0.4,
+      "dotGlowStrength": 0.75,
+      "dotDensity": "fine",
+      "dotPattern": "honeycomb",
+      "dotBorderMode": "dots",
       "dotWorkspaceColors": false,
-      "dotOpacity": 80
+      "dotOpacity": 70
     }
   }
 }

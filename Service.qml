@@ -446,19 +446,19 @@ Item {
   // Look settings, adjustable live (the panel drives them over IPC).
   // Master brightness, 0.2..1, applied after the grid/effect contrast, like a
   // backlight: lower dims everything while the trail stays as distinct.
-  property real brightness: 1
+  property real brightness: 0.4
   // Grid strength: a tuned default.
   readonly property real contrast: 7.0
   // Dot size: scales with the spacing in the shader, so wide spacing has bigger dots.
   readonly property real dotScale: 1.4
-  property real glowStrength: 1.0   // trail and ping glow, 0 (off) to 1.5; the panel shows 0.5-1.5 as 0-100%
+  property real glowStrength: 0.75  // trail and ping glow, 0 (off) to 1.5; the panel shows 0.5-1.5 as 0-100%
   // Grid density: fine (5 px), normal (7 px, the original), wide (10 px).
-  property string density: "normal"
+  property string density: "fine"
   readonly property var densities: ({ "fine": 5, "normal": 7, "wide": 10 })
   readonly property real spacing: densities[density] || 7
   // Grid layout: square, honeycomb (every other row shifted, rows packed
   // closer) or diamond (the grid turned 45 degrees). Dots stay as far apart.
-  property string pattern: "square"
+  property string pattern: "honeycomb"
   readonly property var patterns: ["square", "honeycomb", "diamond"]
 
   // Per-workspace color: workspace N takes the Nth palette color, starting

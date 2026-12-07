@@ -33,8 +33,9 @@ omarchy plugin add https://github.com/labrat-0/omarchy-dot-matrice.git --enable
 ```
 
 That is all it needs. With any theme, the dots are drawn over that theme's own wallpaper, in its
-accent color, and windows turn 80% see-through the first time so the dots show through them (one
-tap on OPACITY makes them solid again).
+accent color, and windows go to 70% opacity the first time so the dots show through them (one
+tap on OPACITY makes them solid again). It starts as a fine honeycomb of soft dots at 40% brightness,
+with the dot border around the focused window.
 
 For the full look, add the Dot Matrice theme, whose dark grid becomes the whole desktop and whose
 18 backgrounds give the dots their colors:
@@ -77,7 +78,7 @@ bottom. The wallpaper changes the moment you click.
 | GLOW | how bright the trail and the ping glow | off, 25% to 100% |
 | PING | how often a resting pointer breathes the dots around it | off, 5, 7 or 10 s |
 | BORDER | the window border | line, dots, none |
-| OPACITY | one rule for every window, new ones too; 80% at first | 100% down to 50% |
+| OPACITY | one rule for every window, new ones too; 70% at first | 100% down to 50% |
 
 The lit dots glow, a change rebuilds the picture dot by dot, and a slow dot-wave field in your
 dot color moves behind the tiles while the panel is open.
@@ -98,7 +99,7 @@ three, so spacing, the trail, the ping and the dot border work the same in each.
 ## Window opacity
 
 OPACITY sets every window, and every window you open later, to one level; 100% is solid. It starts
-at 80% so the dots show through your work. Video windows always stay solid: known players and
+at 70% so the dots show through your work. Video windows always stay solid: known players and
 video apps (mpv, VLC, Celluloid, Kodi, Stremio, FreeTube, Jellyfin, Plex, Discord and the like),
 video sites installed as web apps (YouTube, Netflix, Twitch and others), picture-in-picture, and
 anything that tells Hyprland it shows video. Any fullscreen window is solid too, so a video in a
