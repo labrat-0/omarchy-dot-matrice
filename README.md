@@ -9,61 +9,45 @@
 
 </div>
 
-# OmaDots
+<p align="center"><img src=".github/omadots-title.svg" alt="OMADOTS: a live dot grid for your Omarchy desktop" width="100%"></p>
 
-A live dot grid for your Omarchy desktop, with a pointer made of dots, see-through windows and one
-small panel of dot tiles for the whole look: colors, spacing, grid patterns, the pointer, window
-borders and window opacity. It works with any theme, as a dot overlay on that theme's own
-wallpaper, and is at its best with the [Dot Matrice](https://github.com/labrat-0/omarchy-dot-matrice-theme)
-theme, where the grid is the whole desktop.
+<p align="center"><img src="hero.png" alt="OmaDots on Omarchy: a fine teal honeycomb of dots across the desktop, a see-through Omawrite window wrapped in a border of lit dots, the OmaDots panel of twelve dot tiles open under the bar, and a bright trail of dots streaking behind the pointer" width="100%"></p>
 
-<p align="center"><img src="in-action.webp" alt="OmaDots: a slim trail of lit dots follows the pointer across the grid, then the color changes from teal to purple to amber and the grid turns from square to honeycomb to diamond" width="760"></p>
+<p align="center"><b>Your desktop, made of light.</b><br>
+A grid of soft dots that parts around your pointer, trails light behind it and breathes when you rest.<br>
+Windows go see-through so it glows behind your work. One small panel sets the whole look.</p>
 
-[Watch the clip (in-action.mp4)](in-action.mp4)
+<p align="center"><code>omarchy plugin add https://github.com/labrat-0/omarchy-dot-matrice.git --enable</code></p>
 
-A still grid of soft dots covers the desktop. Move the mouse and the dots near the pointer step
-aside, and a slim streak of lit dots trails behind it and fades like smoke. Rest the pointer and
-the dots around it bloom into the theme's color and breathe now and then, so you can find it.
-Otherwise nothing moves and nothing redraws.
+## Highlights
 
-## Install
+- **Alive, not busy.** The dots move only when you do: they part around the pointer, a slim trail of light follows it and fades like smoke, and when you rest they breathe so you can find it again. Still desktop, nothing redraws.
+- **Glows behind your work.** Windows go see-through (70% to start) so the grid shows through them, while videos and fullscreen windows always stay solid.
+- **A border made of dots.** The focused window gets a frame of lit grid dots that follows it as it moves.
+- **Your look in twelve taps.** 18 colors, three spacings, square or round dots, and three grid patterns: square, honeycomb and diamond.
+- **A pointer made of dots.** A precise dot crosshair, a beam of dots over text and a ring over links, readable on light and dark pages.
+- **Works with any theme.** Over any theme's wallpaper as an overlay in its accent color, or as the whole desktop with the [Dot Matrice](https://github.com/labrat-0/omarchy-dot-matrice-theme) theme.
+- **Light on your laptop.** Idle it adds about 1% of a core and leaves the GPU asleep. One switch turns it all off and puts everything back.
 
-```bash
-omarchy plugin add https://github.com/labrat-0/omarchy-dot-matrice.git --enable
-```
+## See it move
 
-That is all it needs. With any theme, the dots are drawn over that theme's own wallpaper, in its
-accent color, and windows go to 70% opacity the first time so the dots show through them (one
-tap on OPACITY makes them solid again). It starts as a fine honeycomb of soft dots at 40% brightness,
-with the dot border around the focused window.
+<p align="center"><img src="in-action.webp" alt="OmaDots in motion: the pointer trails light across the grid and around a see-through window wrapped in dots, while the color cycles from teal through purple, amber, rose and cobalt, the grid turns from honeycomb to square to diamond, the spacing widens and the border switches between dots and a line" width="100%"></p>
 
-For the full look, add the Dot Matrice theme, whose dark grid becomes the whole desktop and whose
-18 backgrounds give the dots their colors:
-
-```bash
-omarchy theme install https://github.com/labrat-0/omarchy-dot-matrice-theme
-omarchy theme set "Dot Matrice"
-```
-
-When the plugin stops (disabled or the shell reloaded), windows turn solid again and the window
-border comes back.
+<p align="center"><a href="in-action.mp4">Watch the full clip (in-action.mp4)</a></p>
 
 ## The panel
 
-Click the OmaDots mark in the bar, a round halftone dot in your current color.
+Click the OmaDots mark in the bar, a round halftone dot in your current color, or bind a key to
+`omarchy-shell shell summon io.github.labrat-0.dot-matrice`.
 
-<p align="center"><img src="panel-demo.webp" alt="The OmaDots panel: twelve dot tiles with one-word labels; stepping the color, spacing, pattern and glow rebuilds the pictures dot by dot while the wallpaper changes with them" width="420"></p>
+<p align="center"><img src="panel-demo.webp" alt="The OmaDots panel: twelve dot tiles with one-word labels under a power switch; stepping the color, pattern, spacing, glow, border and opacity rebuilds each picture dot by dot while the wallpaper changes with it" width="460"></p>
 
-[Watch the panel clip (panel-demo.mp4)](panel-demo.mp4)
-
-The switch at the top turns OmaDots on and off. Off puts the desktop back to normal (no dots, your
-normal pointer, solid windows, Hyprland's own border) and keeps every setting for when it is back
-on.
+<p align="center"><a href="panel-demo.mp4">Watch the panel clip (panel-demo.mp4)</a></p>
 
 Twelve tiles, each a small dot picture with a one-word label. Click a tile to step it to its next
 value, right-click to step back, or scroll over it. The picture changes to show the value, the
-dots under it show which step you are on, and hovering a tile names it and its value at the
-bottom. The wallpaper changes the moment you click.
+dots under it show which step you are on, and hovering a tile names it at the bottom. The switch at
+the top turns OmaDots off, back to a normal desktop, and on again with every setting kept.
 
 | Tile | What it sets | Steps |
 |---|---|---|
@@ -78,25 +62,41 @@ bottom. The wallpaper changes the moment you click.
 | GLOW | how bright the trail and the ping glow | off, 25% to 100% |
 | PING | how often a resting pointer breathes the dots around it | off, 5, 7 or 10 s |
 | BORDER | the window border | line, dots, none |
-| OPACITY | one rule for every window, new ones too; 70% at first | 100% down to 50% |
+| OPACITY | one rule for every window, new ones too | 100% down to 50% |
 
-The lit dots glow, a change rebuilds the picture dot by dot, and a slow dot-wave field in your
-dot color moves behind the tiles while the panel is open.
-
-The panel works on this plugin's wallpaper service directly, through the shell, and reaches
-OmaFade through its command target, with a deadline on every command. It saves its settings in
-its own bar entry in `~/.config/omarchy/shell.json` a few seconds after the last click, or when it
-closes, and gives them back to the wallpaper when the shell starts. It uses no network.
+It starts as a fine honeycomb at 40% brightness, glow 25%, with the dot border and windows at 70%.
+It saves your settings in its own bar entry in `~/.config/omarchy/shell.json` and gives them back
+when the shell starts. It uses no network.
 
 ## Grid patterns
 
-<p align="center"><img src="patterns.png" alt="The three grid patterns side by side: square, honeycomb and diamond" width="760"></p>
+<p align="center"><img src="patterns.png" alt="The three grid patterns side by side: square, honeycomb and diamond" width="100%"></p>
 
 Square is the plain grid. Honeycomb shifts every other row by half a step and packs the rows a
 little closer. Diamond turns the grid 45 degrees. The dots stay the same distance apart in all
 three, so spacing, the trail, the ping and the dot border work the same in each.
 
-## Window opacity
+## Install
+
+```bash
+omarchy plugin add https://github.com/labrat-0/omarchy-dot-matrice.git --enable
+```
+
+That is all it needs, on any theme. For the full look, add the Dot Matrice theme, whose dark grid
+becomes the whole desktop and whose 18 backgrounds give the dots their colors:
+
+```bash
+omarchy theme install https://github.com/labrat-0/omarchy-dot-matrice-theme
+omarchy theme set "Dot Matrice"
+```
+
+When the plugin stops (disabled or the shell reloaded), windows turn solid again and the window
+border comes back.
+
+## The details
+
+<details>
+<summary><b>Window opacity</b></summary>
 
 OPACITY sets every window, and every window you open later, to one level; 100% is solid. It starts
 at 70% so the dots show through your work. Video windows always stay solid: known players and
@@ -106,7 +106,10 @@ anything that tells Hyprland it shows video. Any fullscreen window is solid too,
 browser tab goes solid the moment you make it fullscreen. If [OmaFade](https://github.com/labrat-0/omarchy-omafade)
 is installed, it handles window opacity instead and the tile drives it, so the two never fight.
 
-## Dot colors
+</details>
+
+<details>
+<summary><b>Dot colors</b></summary>
 
 With any theme other than Dot Matrice, the dots start in that theme's accent color, and COLOR picks
 any of the 18 colors below without touching its wallpaper.
@@ -118,7 +121,10 @@ live dots take that color. With Dot Matrice, a color picked in the panel shows a
 moment later. Backgrounds you add yourself keep the dots white unless their file name ends in one
 of those color names (for example `12-rose.jpg`).
 
-## Dot pointer
+</details>
+
+<details>
+<summary><b>Dot pointer</b></summary>
 
 The POINTER tile turns your pointer into dots: a crosshair of dots around one precise center dot,
 a slim beam of dots over text, and the crosshair with a ring of dots over links. Every dot has a
@@ -136,21 +142,26 @@ cursor theme into your icon folder (`~/.local/share/icons/DotMatrice-Cursor-rest
 directory descriptors that never follow a link, asks Hyprland to use it, and then just waits; it
 never polls. Turning it off, or the shell stopping for any reason, puts the default pointer back.
 
-## Window borders
+</details>
+
+<details>
+<summary><b>Window borders</b></summary>
 
 The BORDER tile picks the border: LINE (Hyprland's own), DOTS, or NONE.
 
 DOTS replaces the window border with one made of dots: the single row of grid dots just outside the
 focused window lights up in the dot color and follows the window as it moves and resizes. It stays
 clear of the bar, so no dots sit behind its text; instead DOTS opens a top gap just tall enough for
-one row of dots (it grows with the spacing), so the border shows above the window too. Fullscreen
-windows and empty desktops show none.
+one row of dots (it grows with the spacing), so the border shows above the window too. With Omarchy's floating-window
+titlebars on, it goes around the titlebar too. Fullscreen windows and empty desktops show none.
 
 Hyprland's own border and top gap are set by the wallpaper: the border width goes to 0 for DOTS
 and NONE, and the top gap opens for DOTS. They are always set, never toggled, so they cannot fall
 out of step. For LINE, with OmaDots off, or when the plugin stops, the config is reloaded, so they
 return to exactly what it says. The gap's other sides are noted in `$XDG_RUNTIME_DIR/dot-matrice-native`
 so a restarted shell still knows them.
+
+</details>
 
 ## Command line
 
