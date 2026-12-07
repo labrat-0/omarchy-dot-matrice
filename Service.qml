@@ -419,9 +419,11 @@ Item {
     onTriggered: { focusQuery.ask(); interval = Date.now() - root.activeAt < 1500 ? 80 : 1000 }
   }
 
-  // Is the resting pointer over a window? Then the wallpaper's ping is hidden
-  // behind it, so it is skipped instead of redrawing the screen for nothing.
-  // Asked once when the pointer comes to rest and again at each ping.
+  // Is the resting pointer over a solid window? Then the wallpaper's ping is
+  // hidden behind it, so it is skipped instead of redrawing the screen for
+  // nothing. Through a see-through window it shows, so it plays. (With OmaFade
+  // owning opacity the level is unknown here, so it always plays.) Asked once
+  // when the pointer comes to rest and again at each ping.
   property bool pointerCovered: false
   function noteClients(list) {
     if (!Array.isArray(list)) return
@@ -433,12 +435,14 @@ Item {
       var c = list[i]
       if (!c || c.mapped === false || c.hidden === true || !c.workspace || !shown[c.workspace.id]) continue
       if (!Array.isArray(c.at) || !Array.isArray(c.size)) continue
-      covered = x >= c.at[0] && y >= c.at[1] && x < c.at[0] + c.size[0] && y < c.at[1] + c.size[1]
+      var under = x >= c.at[0] && y >= c.at[1] && x < c.at[0] + c.size[0] && y < c.at[1] + c.size[1]
+      var solid = !root.opacityHere ? false : (!root.powered || root.opacityLevel >= 100 || root.keepSolid(c))
+      covered = under && solid
     }
     pointerCovered = covered
   }
   HyprQuery { id: clientsQuery; request: "j/clients"; limit: 262144; onAnswered: function(list) { root.noteClients(list) } }
-  function checkCovered() { if (dotCursor && pingEvery > 0) clientsQuery.ask() }
+  function checkCovered() { if (pingEvery > 0) clientsQuery.ask() }
   onLastMoveChanged: { pointerCovered = false; restCheck.restart(); noteActivity() }
   Timer { id: restCheck; interval: 600; onTriggered: root.checkCovered() }
 
@@ -694,14 +698,14 @@ Item {
       // Only the mouse moves the dots, so redraw only around mouse activity.
       // The trail needs frames until its last point has faded.
       readonly property bool trailing: root.trail.length > 0 && now - root.trail[root.trail.length - 1].t < root.trailMs
-      // A resting pointer (with the dot pointer on) breathes the dots around it for
+      // A resting pointer (with any pointer) breathes the dots around it for
       // a few seconds, the way they part when you move: out and back, eased in and
       // out, so you can tell where it is. Then the grid settles and stays still.
       readonly property real restFor: now - root.lastMove
       // Each ping lasts up to 4 s, and leaves at least 1.5 s of rest before the next.
       readonly property real pingLength: Math.min(4000, root.pingEvery * 1000 - 1500)
       readonly property real pingAge: root.pingEvery > 0 ? (restFor - 700) % (root.pingEvery * 1000) : 0
-      readonly property bool pulsing: root.dotCursor && root.pingEvery > 0 && !root.pointerCovered
+      readonly property bool pulsing: root.pingEvery > 0 && !root.pointerCovered
         && visible && restFor > 700 && pingAge < pingLength
       readonly property real pulseNow: !pulsing ? 0
         : 0.7 * Math.min(1, pingAge / 300) * Math.min(1, (pingLength - pingAge) / 500)
@@ -800,7 +804,7 @@ Item {
         id: pingWake
         repeat: false
         interval: Math.max(30, Math.round(win.nextPingIn) + 5)
-        running: win.visible && !win.live && root.dotCursor && root.pingEvery > 0
+        running: win.visible && !win.live && root.pingEvery > 0
         onTriggered: { root.checkCovered(); win.now = Date.now(); if (!win.live) restart() }
       }
 

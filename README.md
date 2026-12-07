@@ -127,8 +127,9 @@ busy) stay your normal ones. It is one still picture, so it never flickers, and 
 it while you type.
 
 When you stop moving, the wallpaper's dots around the pointer breathe and glow, every 5, 7 or 10
-seconds as the PING tile says. It is skipped while a window covers the pointer, where the
-wallpaper could not show it anyway.
+seconds as the PING tile says, with the dot pointer or your normal one. It shows through
+see-through windows, and is skipped only while a solid window (a video, a fullscreen window, or
+windows at 100%) covers the pointer, where the wallpaper could not show it anyway.
 
 It works through `bin/dot-cursor.py`, which runs only while the switch is on. It writes one small
 cursor theme into your icon folder (`~/.local/share/icons/DotMatrice-Cursor-rest`), through
