@@ -11,10 +11,11 @@
 
 # OmaDots
 
-A live dot-grid wallpaper for the [Dot Matrice](https://github.com/labrat-0/omarchy-dot-matrice-theme)
-Omarchy theme, with a pointer made of dots and one small panel of dot tiles for the whole look:
-colors, spacing, grid patterns, the pointer, window borders and, with
-[OmaFade](https://github.com/labrat-0/omarchy-omafade), see-through windows.
+A live dot grid for your Omarchy desktop, with a pointer made of dots, see-through windows and one
+small panel of dot tiles for the whole look: colors, spacing, grid patterns, the pointer, window
+borders and window opacity. It works with any theme, as a dot overlay on that theme's own
+wallpaper, and is at its best with the [Dot Matrice](https://github.com/labrat-0/omarchy-dot-matrice-theme)
+theme, where the grid is the whole desktop.
 
 <p align="center"><img src="in-action.webp" alt="OmaDots: a slim trail of lit dots follows the pointer across the grid, then the color changes from teal to purple to amber and the grid turns from square to honeycomb to diamond" width="760"></p>
 
@@ -27,22 +28,24 @@ Otherwise nothing moves and nothing redraws.
 
 ## Install
 
-The plugin draws the wallpaper; the theme supplies the colors. Install both:
+```bash
+omarchy plugin add https://github.com/labrat-0/omarchy-dot-matrice.git --enable
+```
+
+That is all it needs. With any theme, the dots are drawn over that theme's own wallpaper, in its
+accent color, and windows turn 80% see-through the first time so the dots show through them (one
+tap on OPACITY makes them solid again).
+
+For the full look, add the Dot Matrice theme, whose dark grid becomes the whole desktop and whose
+18 backgrounds give the dots their colors:
 
 ```bash
 omarchy theme install https://github.com/labrat-0/omarchy-dot-matrice-theme
-omarchy plugin add https://github.com/labrat-0/omarchy-dot-matrice.git --enable
 omarchy theme set "Dot Matrice"
 ```
 
-For window opacity in the panel, add OmaFade too (optional):
-
-```bash
-omarchy plugin add https://github.com/labrat-0/omarchy-omafade.git --enable
-```
-
-The wallpaper shows only while Dot Matrice is the active theme. Switch to any other theme and it
-gets out of the way: your normal background and window border come back.
+When the plugin stops (disabled or the shell reloaded), windows turn solid again and the window
+border comes back.
 
 ## The panel
 
@@ -59,9 +62,9 @@ bottom. The wallpaper changes the moment you click.
 
 | Tile | What it sets | Steps |
 |---|---|---|
-| COLOR | the dot color, and the theme background with it | 18 colors |
+| COLOR | the dot color (with Dot Matrice, the theme background with it) | the theme's accent, or 18 colors |
 | SPACING | how far apart the dots are (dot size follows) | fine, normal, wide |
-| BRIGHT | the whole wallpaper, like a backlight | 20% to 100% |
+| BRIGHT | the dots, like a backlight (the trail and border stay bright) | off, 20% to 100% |
 | SHAPE | round or square dots, on the wallpaper and the panel | round, square |
 | PATTERN | the grid layout | square, honeycomb, diamond |
 | SPACES | a different dot color on every workspace | off, on |
@@ -70,7 +73,7 @@ bottom. The wallpaper changes the moment you click.
 | GLOW | how bright the trail and the ping glow | off, 25% to 100% |
 | PING | how often a resting pointer breathes the dots around it | off, 5, 7 or 10 s |
 | BORDER | the window border | line, dots, none |
-| OPACITY | one rule for every window, new ones too (needs OmaFade) | 100% down to 50% |
+| OPACITY | one rule for every window, new ones too; 80% at first | 100% down to 50% |
 
 The lit dots glow, a change rebuilds the picture dot by dot, and a slow dot-wave field in your
 dot color moves behind the tiles while the panel is open.
@@ -88,12 +91,25 @@ Square is the plain grid. Honeycomb shifts every other row by half a step and pa
 little closer. Diamond turns the grid 45 degrees. The dots stay the same distance apart in all
 three, so spacing, the trail, the ping and the dot border work the same in each.
 
+## Window opacity
+
+OPACITY sets every window, and every window you open later, to one level; 100% is solid. It starts
+at 80% so the dots show through your work. Video windows always stay solid: known players and
+video apps (mpv, VLC, Celluloid, Kodi, Stremio, FreeTube, Jellyfin, Plex, Discord and the like),
+video sites installed as web apps (YouTube, Netflix, Twitch and others), picture-in-picture, and
+anything that tells Hyprland it shows video. Any fullscreen window is solid too, so a video in a
+browser tab goes solid the moment you make it fullscreen. If [OmaFade](https://github.com/labrat-0/omarchy-omafade)
+is installed, it handles window opacity instead and the tile drives it, so the two never fight.
+
 ## Dot colors
 
-Each of the theme's backgrounds is a still frame of the grid in one color: white, ice blue, sage,
+With any theme other than Dot Matrice, the dots start in that theme's accent color, and COLOR picks
+any of the 18 colors below without touching its wallpaper.
+
+Each of the Dot Matrice theme's backgrounds is a still frame of the grid in one color: white, ice blue, sage,
 amber, soft violet, purple, rose, teal, mint, coral, steel, red, sand, dusk blue, butter, cobalt,
 orchid and ash. Pick one in the panel or with the background switcher (`Super + Ctrl + W`) and the
-live dots take that color. A color picked in the panel shows at once; the background follows a
+live dots take that color. With Dot Matrice, a color picked in the panel shows at once and the background follows a
 moment later. Backgrounds you add yourself keep the dots white unless their file name ends in one
 of those color names (for example `12-rose.jpg`).
 
@@ -132,7 +148,7 @@ so a restarted shell still knows them.
 
 ## Command line
 
-Everything in the panel except opacity can be changed live from the command line:
+Everything in the panel can be changed live from the command line:
 
 ```bash
 omarchy-shell io.github.labrat-0.dot-matrice settings          # everything, as JSON
@@ -140,13 +156,14 @@ omarchy-shell io.github.labrat-0.dot-matrice setColor teal      # also switches 
 omarchy-shell io.github.labrat-0.dot-matrice setDensity wide    # fine, normal, wide
 omarchy-shell io.github.labrat-0.dot-matrice setPattern honeycomb   # square, honeycomb, diamond
 omarchy-shell io.github.labrat-0.dot-matrice setShape block     # round, block
-omarchy-shell io.github.labrat-0.dot-matrice setBrightness 0.8  # 0.2 to 1
+omarchy-shell io.github.labrat-0.dot-matrice setBrightness 0.8  # 0 (off), 0.2 to 1
 omarchy-shell io.github.labrat-0.dot-matrice setGlowStrength 1.25   # 0 (off), 0.5 to 1.5
 omarchy-shell io.github.labrat-0.dot-matrice setWorkspaceColors on
 omarchy-shell io.github.labrat-0.dot-matrice setCursor on
 omarchy-shell io.github.labrat-0.dot-matrice setCursorColor match   # or a color name
 omarchy-shell io.github.labrat-0.dot-matrice setPing 7          # off, 5, 7, 10
 omarchy-shell io.github.labrat-0.dot-matrice setBorder dots     # line, dots, none
+omarchy-shell io.github.labrat-0.dot-matrice setOpacity 80      # 50 to 100 (OmaFade handles it if installed)
 ```
 
 Out-of-range values are clamped and anything else is ignored. Values set here last until the
@@ -174,7 +191,7 @@ in its bar entry.
 omarchy-shell io.github.labrat-0.dot-matrice status
 ```
 
-shows whether the theme is detected, the current background and dot color. If the wallpaper
+shows whether the Dot Matrice theme is active, the current background and dot color. If the wallpaper
 service reloads on its own (for example after editing its files) while the panel keeps running,
 saved settings come back on the next shell restart (`omarchy restart shell`).
 
