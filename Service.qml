@@ -81,7 +81,7 @@ Item {
     target: themeFile
     function onTextChanged() { root.refreshBackground() }
   }
-  Component.onCompleted: { refreshBackground(); borderQuery.ask() }
+  Component.onCompleted: { refreshBackground(); if (nativeFile.path === "") readTheme() }
 
   // Share the dot color so other widgets can match it (OmaFade's popup does).
   // Empty while another theme is active, so they fall back to their own tint.
@@ -245,47 +245,99 @@ Item {
   property string borderMode: "line"
   readonly property bool dotBorder: borderMode === "dots"
 
-  // Hyprland's own border is hidden by setting its width to 0, and shown by
-  // putting back the width the theme sets, remembered whenever it is seen (only
-  // if it was never seen does it reload the config instead). It is always set,
-  // never toggled, so it cannot drift out of step. After a config reload (which
-  // brings the theme width back) it is set again. With the theme off, the line
-  // comes back. At start it waits a moment, so the saved mode arrives first.
+  // Hyprland's own border and top gap. DOTS and NONE hide the border (width 0);
+  // DOTS also opens a top gap just tall enough for one row of dots, so the dot
+  // border shows above the window too instead of behind the bar. LINE, or the
+  // theme being off, puts back what the theme sets. Both are always set, never
+  // toggled, in one `hyprctl eval`. The theme's own values are read whenever the
+  // wallpaper has not changed them (at start and after every config reload) and
+  // kept in the runtime folder, so a restarted shell still knows them; only if
+  // they were never seen does it reload the config instead. At start it waits a
+  // moment, so the saved mode arrives first.
   readonly property bool nativeHidden: themeActive && borderMode !== "line"
+  readonly property bool topGapOpen: themeActive && borderMode === "dots"
   property int themeBorder: -1
+  property var themeGaps: null         // [top, right, bottom, left], logical px
+  property bool nativeTouched: false   // the wallpaper has changed them since they were read
+  property string nativeApplied: ""
   property bool borderReady: false
   property bool borderAgain: false
-  onNativeHiddenChanged: syncBorder()
-  Timer { interval: 3000; running: true; onTriggered: { root.borderReady = true; root.syncBorder() } }
+  readonly property int gapTop: !themeGaps ? -1 : topGapOpen ? Math.max(themeGaps[0], Math.ceil(spacing) + 2) : themeGaps[0]
+  onNativeHiddenChanged: syncNative()
+  onGapTopChanged: syncNative()
+  Timer { interval: 3000; running: true; onTriggered: { root.borderReady = true; root.syncNative() } }
+
+  function noteTheme(border, gaps) {
+    if (nativeTouched) return
+    if (border !== null) themeBorder = border
+    if (gaps !== null) themeGaps = gaps
+    if (themeBorder >= 0 && themeGaps && runtimeDir.charAt(0) === "/")
+      nativeFile.setText(JSON.stringify({ border: themeBorder, gaps: themeGaps }) + "\n")
+    syncNative()
+  }
   HyprQuery {
     id: borderQuery
     request: "j/getoption general:border_size"
     onAnswered: function(o) {
-      var n = o ? Math.round(Number(o.int)) : 0
-      if (n > 0 && n <= 50 && !root.borderHidden) root.themeBorder = n
-      root.syncBorder()
+      var n = o ? Math.round(Number(o.int)) : NaN
+      if (n >= 0 && n <= 50) root.noteTheme(n, null)
     }
   }
-  property bool borderHidden: false   // what was last applied
-  function syncBorder() {
+  HyprQuery {
+    id: gapsQuery
+    request: "j/getoption general:gaps_out"
+    onAnswered: function(o) {
+      var v = o && typeof o.css === "string" ? o.css.trim().split(/\s+/).map(Number) : []
+      if (v.length === 1) v = [v[0], v[0], v[0], v[0]]
+      if (v.length === 4 && v.every(function(n) { return n >= 0 && n <= 200 })) root.noteTheme(null, v.map(Math.round))
+    }
+  }
+  function readTheme() { borderQuery.ask(); gapsQuery.ask() }
+  FileView {
+    id: nativeFile
+    path: root.runtimeDir.charAt(0) === "/" ? root.runtimeDir + "/dot-matrice-native" : ""
+    atomicWrites: true
+    printErrors: false
+    onLoaded: {
+      var d = null
+      try { d = JSON.parse(String(text()).slice(0, 512)) } catch (e) { d = null }
+      var ok = d && d.border >= 0 && d.border <= 50 && Array.isArray(d.gaps) && d.gaps.length === 4
+        && d.gaps.every(function(n) { return n >= 0 && n <= 200 })
+      if (ok) {   // a shell from earlier in this session read them; the live values may be ours
+        root.themeBorder = Math.round(d.border); root.themeGaps = d.gaps.map(Math.round); root.nativeTouched = true
+        root.syncNative()
+      } else root.readTheme()
+    }
+    onLoadFailed: root.readTheme()
+  }
+
+  function syncNative() {
     if (!borderReady) return
     if (borderProc.running) { borderAgain = true; return }
-    var hide = nativeHidden
-    if (hide === borderHidden && borderProc.applied) return
-    borderHidden = hide
-    borderProc.applied = true
-    if (hide) borderProc.command = ["/usr/bin/hyprctl", "eval", "hl.config({ general = { border_size = 0 } })"]
-    else if (themeBorder > 0) borderProc.command = ["/usr/bin/hyprctl", "eval", "hl.config({ general = { border_size = " + themeBorder + " } })"]
-    else borderProc.command = ["/usr/bin/hyprctl", "reload"]
+    var known = themeBorder >= 0 && themeGaps
+    var cmd
+    if (known) {
+      var g = "gaps_out = { top = " + gapTop + ", right = " + themeGaps[1] + ", bottom = " + themeGaps[2] + ", left = " + themeGaps[3] + " }"
+      cmd = ["/usr/bin/hyprctl", "eval", "hl.config({ general = { border_size = " + (nativeHidden ? 0 : themeBorder) + ", " + g + " } })"]
+    } else if (nativeHidden) {
+      cmd = ["/usr/bin/hyprctl", "eval", "hl.config({ general = { border_size = 0 } })"]
+    } else if (nativeTouched) {
+      cmd = ["/usr/bin/hyprctl", "reload"]   // the theme's values were never seen: let the config put them back
+    } else return
+    var key = cmd.join(" ")
+    if (key === nativeApplied) return
+    nativeApplied = key
+    if (cmd[1] === "eval") nativeTouched = true
+    borderProc.command = cmd
     borderProc.running = true
   }
   Process {
     id: borderProc
-    property bool applied: false
     clearEnvironment: true
     environment: root.helperEnv
-    onExited: if (root.borderAgain) { root.borderAgain = false; root.syncBorder() }
+    onExited: if (root.borderAgain) { root.borderAgain = false; root.syncNative() }
   }
+
   // What each screen's bars reserve ([left, top, right, bottom], logical px),
   // asked of Hyprland when the dot border turns on, a moment after start, and
   // when screens or the config change.
@@ -313,8 +365,8 @@ Item {
       if (event.name.indexOf("monitor") === 0) monitorsQuery.ask()
       if (event.name !== "configreloaded") return
       monitorsQuery.ask()
-      root.borderHidden = false; borderProc.applied = false   // the config put the theme width back
-      borderQuery.ask()
+      root.nativeTouched = false; root.nativeApplied = ""   // the config put the theme's values back
+      root.readTheme()
     }
   }
   property var focusRect: ({ x: 0, y: 0, w: 0, h: 0, monitor: -1 })

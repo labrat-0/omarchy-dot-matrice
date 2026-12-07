@@ -120,11 +120,15 @@ The BORDER tile picks the border: LINE (Hyprland's own), DOTS, or NONE.
 
 DOTS replaces the window border with one made of dots: the single row of grid dots just outside the
 focused window lights up in the dot color and follows the window as it moves and resizes. It stays
-clear of the bar, so no dots sit behind its text. Fullscreen windows and empty desktops show none.
+clear of the bar, so no dots sit behind its text; instead DOTS opens a top gap just tall enough for
+one row of dots (it grows with the spacing), so the border shows above the window too. Fullscreen
+windows and empty desktops show none.
 
-Hyprland's own border is set by the wallpaper: its width goes to 0 for DOTS and NONE, and back to
-the width your theme sets for LINE. It is always set, never toggled, so it cannot fall out of step,
-and it comes back on its own when you switch to another theme.
+Hyprland's own border and top gap are set by the wallpaper: the border width goes to 0 for DOTS
+and NONE, the top gap opens for DOTS, and both go back to what your theme sets for LINE. They are
+always set, never toggled, so they cannot fall out of step, and they come back on their own when
+you switch to another theme. The theme's own values are noted in `$XDG_RUNTIME_DIR/dot-matrice-native`
+so a restarted shell still knows them.
 
 ## Command line
 
@@ -160,7 +164,8 @@ process is spawned for it, and the panel's tiles cost nothing while it is closed
 The current dot color is written to `$XDG_RUNTIME_DIR/dot-matrice-color` (your private,
 per-session runtime folder; empty under other themes). [OmaFade](https://github.com/labrat-0/omarchy-omafade)
 reads it so its popup's dot backdrop matches your desktop, and other widgets are welcome to read it
-too. Besides that file, the plugin writes only the dot pointer's cursor theme and its own settings
+too. Besides that file, the plugin writes only `dot-matrice-native` next to it (your theme's border
+and gap, see [Window borders](#window-borders)), the dot pointer's cursor theme, and its own settings
 in its bar entry.
 
 ## Troubleshooting
