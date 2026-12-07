@@ -90,14 +90,14 @@ void main() {
   float best = 0.0;
   float bestLit = 0.0;   // how lit by the trail the brightest dot here is
   float ringBest = 0.0;  // strongest window-border dot shape here (0 away from the border)
-  float glowR = 110.0, pushR = 90.0, pushAmt = 14.0;
+  float glowR = 110.0, pushR = 64.0, pushAmt = 8.0;   // a small, fine pocket around the pointer
   // Near the pointer dots can be pushed up to ~3 cells, so search wider there.
   float push = max(mouseK, pulse);   // moving or resting-and-pulsing: the dots part around the pointer
   // Moving: the full pocket. Resting: a small one, just enough to find the pointer.
   float pr = mix(pushR * 0.45, pushR, mouseK);
   bool nearMouse = push > 0.001 && length(s - mouse) < pr + 3.0 * gap;
   // Trail width is fixed (a slim streak); `glowStrength` sets how bright.
-  const float coreR = 8.0;                            // trail half-width, logical px
+  const float coreR = 4.5;                            // trail half-width, logical px (a slim streak)
 
   for (int j = -3; j <= 3; j++) {
     for (int i = -3; i <= 3; i++) {
@@ -162,7 +162,7 @@ void main() {
 
       vec2 dv = abs(s - pos) * dpr;
       float px = mix(length(dv), max(dv.x, dv.y), squareDots);   // round: distance; square: the larger axis
-      float sgl = sg * (1.0 + 1.4 * litScan + 0.35 * ring);   // lit dots grow, so they read through glass
+      float sgl = sg * (1.0 + 0.35 * litScan + 0.35 * ring);   // lit dots grow a little; brightness does the rest
       float soft = exp(-px * px / (2.0 * sgl * sgl));
       float hard = 1.0 - smoothstep(sgl * 1.0, sgl * 1.45, px);   // a small square with a soft edge
       float k = mix(soft, hard, squareDots) * min(1.0, edge * (1.0 + max(litScan, ring)));
