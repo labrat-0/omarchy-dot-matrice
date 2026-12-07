@@ -128,7 +128,7 @@ void main() {
           float scan = (mod(c.y, 2.0) < 1.0 ? 1.0 : 0.42) * (0.66 + 0.34 * hash(c + 17.0));
           // Smoke: as the trail ages, more dots drop out, at random per dot.
           float smoke = smoothstep(tr.y * 1.1 - 0.1, tr.y * 1.1 + 0.15, hash(c + 41.0));
-          litScan = min(1.0, glowStrength * 2.2 * tr.x * scan * mix(1.0, smoke, tr.y));
+          litScan = min(1.0, glowStrength * 3.0 * tr.x * scan * mix(1.0, smoke, tr.y));
         }
         a += (0.98 - a) * litScan;
       }
@@ -173,9 +173,9 @@ void main() {
   // Contrast first (grid dim, effects up to full), then the master level, like
   // a backlight: dimming keeps the trail just as distinct from the grid.
   float alpha = clamp(best * intensity, 0.0, 1.0) * clamp(level, 0.0, 1.0) * qt_Opacity;
-  // The window border is a highlight: its dots stay bright whatever the master
-  // level is, and run a little whiter at the core, like the trail.
-  alpha = max(alpha, clamp(ringBest, 0.0, 1.0) * 0.95 * qt_Opacity);
+  // The trail and the window border are highlights: their dots stay bright
+  // whatever the master level is, and run a little whiter at the core.
+  alpha = max(alpha, clamp(max(ringBest, bestLit * best * intensity), 0.0, 1.0) * 0.95 * qt_Opacity);
   vec3 color = mix(tint.rgb, vec3(1.0), 0.55 * clamp(max(bestLit, ringBest), 0.0, 1.0));
   fragColor = vec4(color * alpha, alpha);
 }

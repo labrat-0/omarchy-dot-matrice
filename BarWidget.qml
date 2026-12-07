@@ -38,11 +38,12 @@ BarWidget {
     brightness: svc.brightness, glowStrength: svc.glowStrength, density: svc.density, pattern: svc.pattern,
     workspaceColors: svc.workspaceColors, cursor: svc.dotCursor, border: svc.borderMode,
     ping: svc.pingEvery, cursorColor: svc.cursorColor, square: svc.squareDots,
-    themeActive: svc.themeActive, colorName: svc.colorName, palette: svc.palette
+    colorName: svc.colorName, palette: svc.palette, dotColor: svc.dotColor, fullTheme: svc.fullTheme,
+    overlayColor: svc.overlayColor, opacity: svc.opacityLevel, opacityHere: svc.opacityHere
   } : null
-  readonly property bool dotsReady: dots !== null && dots.themeActive === true
+  readonly property bool dotsReady: dots !== null
   readonly property bool roundDots: !dots || !dots.square
-  readonly property string dotHex: dots ? (dots.palette[dots.colorName] || "#f4f4f5") : "#f4f4f5"
+  readonly property string dotHex: dots ? dots.dotColor : "#f4f4f5"
   function paletteNames() { return dots ? Object.keys(dots.palette) : [] }
   function setDot(key, value) { if (svc) { svc.apply(key, value); persist() } }
 
@@ -52,7 +53,7 @@ BarWidget {
   function restoreSaved() {
     if (restored || !svc) return
     restored = true
-    svc.apply("brightness", num(setting("dotBrightness", 1), 1, 0.2, 1))
+    svc.apply("brightness", num(setting("dotBrightness", 1), 1, 0, 1))
     svc.apply("glowStrength", num(setting("dotGlowStrength", 1), 1, 0, 1.5))
     svc.apply("density", String(setting("dotDensity", "normal")))
     svc.apply("pattern", String(setting("dotPattern", "square")))
@@ -65,6 +66,9 @@ BarWidget {
     svc.apply("ping", ping === true ? 7 : (ping === false ? 0 : String(ping)))
     svc.apply("shape", setting("dotRound", true) !== false ? "round" : "block")
     svc.apply("cursorColor", String(setting("dotCursorColor", "")))
+    svc.apply("overlayColor", String(setting("dotOverlayColor", "")))
+    // Windows start at 80% the first time, so the dots show through them.
+    svc.apply("opacity", num(setting("dotOpacity", 80), 80, 50, 100))
   }
   // The shell replaces this widget's whole entry on every write, so the full
   // set is always written. Saving makes the whole bar re-read its config, so it
@@ -85,7 +89,9 @@ BarWidget {
       dotBorderMode: dots.border,
       dotCursorColor: dots.cursorColor,
       dotPing: dots.ping,
-      dotRound: roundDots
+      dotRound: roundDots,
+      dotOverlayColor: dots.overlayColor,
+      dotOpacity: dots.opacity
     })
   }
   onPopupOpenChanged: if (!popupOpen && saveSoon.running) persistNow()
@@ -161,6 +167,9 @@ BarWidget {
   // The window opacity is one rule: every open window takes it, and so does
   // every new one. 100% is solid, which clears the rule.
   readonly property int ruleLevel: fade && fade.defaultLevel > 0 ? fade.defaultLevel : 100
+  // Window opacity is built in; when OmaFade is installed it owns it instead.
+  readonly property bool opacityViaFade: fadeReady && !(dots && dots.opacityHere)
+  readonly property int opacityNow: opacityViaFade ? ruleLevel : (dots ? dots.opacity : 100)
   function setRule(v) {
     if (!fade) return
     fadeHoldUntil = Date.now() + 1500
@@ -188,7 +197,7 @@ BarWidget {
   readonly property string tooltipText: {
     var parts = []
     if (dotsReady) parts.push(titleCase(dots.colorName) + " dots")
-    if (fadeReady) parts.push(ruleLevel >= 100 ? "windows solid" : ruleLevel + "% windows")
+    if (ready("opac")) parts.push(opacityNow >= 100 ? "windows solid" : opacityNow + "% windows")
     return "OmaDots" + (parts.length ? " · " + parts.join(" · ") : "")
   }
 
@@ -246,7 +255,7 @@ BarWidget {
   readonly property var tiles: [
     { k: "color",  name: "Color", label: "COLOR",            mark: "" },
     { k: "space",  name: "Spacing", label: "SPACING",          mark: "pick", values: ["fine", "normal", "wide"] },
-    { k: "bright", name: "Brightness", label: "BRIGHT",       mark: "fill", values: [0.2, 0.4, 0.6, 0.8, 1] },
+    { k: "bright", name: "Brightness", label: "BRIGHT",       mark: "fill", empty: true, values: [0, 0.2, 0.4, 0.6, 0.8, 1] },
     { k: "shape",  name: "Dot shape", label: "SHAPE",        mark: "pick", values: [false, true], labels: ["Round", "Square"] },
     { k: "pattern", name: "Grid pattern", label: "PATTERN",  mark: "pick", values: ["square", "honeycomb", "diamond"], labels: ["Square", "Honeycomb", "Diamond"] },
     { k: "work",   name: "Workspace colors", label: "SPACES", mark: "lamp", values: [false, true] },
@@ -259,12 +268,12 @@ BarWidget {
     { k: "opac",   name: "Window opacity", label: "OPACITY",   mark: "fill", empty: true, values: [100, 90, 80, 70, 60, 50] }
   ]
   function tileFor(k) { for (var i = 0; i < tiles.length; i++) if (tiles[i].k === k) return tiles[i]; return null }
-  function ready(k) { return k === "opac" ? fadeReady : dotsReady }
+  function ready(k) { return k === "opac" ? (opacityViaFade || (dotsReady && dots.opacityHere)) : dotsReady }
 
   // The tile's current value, and where it sits among its steps.
   function current(k) {
     switch (k) {
-    case "color": return dots.colorName
+    case "color": return dots.fullTheme ? dots.colorName : dots.overlayColor
     case "ptr": return dots.cursorColor
     case "space": return dots.density
     case "pattern": return dots.pattern
@@ -275,12 +284,12 @@ BarWidget {
     case "glow": return dots.glowStrength
     case "ping": return dots.ping
     case "border": return borderMode
-    case "opac": return ruleLevel
+    case "opac": return opacityNow
     }
     return null
   }
   function steps(k) {
-    if (k === "color") return paletteNames()
+    if (k === "color") return dots.fullTheme ? paletteNames() : [""].concat(paletteNames())   // "": the theme's accent
     if (k === "ptr") return [""].concat(paletteNames())
     return tileFor(k).values
   }
@@ -296,7 +305,7 @@ BarWidget {
     if (!ready(k)) return
     var list = steps(k), v = list[(stepIndex(k) + d + list.length) % list.length]
     switch (k) {
-    case "color": setDot("color", v); break
+    case "color": setDot(dots.fullTheme ? "color" : "overlayColor", v); break
     case "ptr": setDot("cursorColor", v); break
     case "space": setDot("density", v); break
     case "pattern": setDot("pattern", v); break
@@ -307,13 +316,13 @@ BarWidget {
     case "glow": setDot("glowStrength", v); break
     case "ping": setDot("ping", String(v)); break
     case "border": setBorderMode(v); break
-    case "opac": setRule(v); break
+    case "opac": if (opacityViaFade) setRule(v); else setDot("opacity", v); break
     }
   }
   function tileOn(k) {   // switches draw their picture in gray when off
     if (!ready(k)) return false
     if (k === "work" || k === "cursor") return current(k) === true
-    if (k === "ping" || k === "glow") return current(k) > 0.01
+    if (k === "ping" || k === "glow" || k === "bright") return current(k) > 0.01
     return true
   }
   function tileColor(k) { return k === "ptr" && dotsReady && dots.cursorColor !== "" ? dots.palette[dots.cursorColor] : accent }
@@ -330,14 +339,14 @@ BarWidget {
     return t.empty ? i < at : i <= at
   }
   function valueText(k) {
-    if (!ready(k)) return k === "opac" ? "needs OmaFade" : "theme off"
+    if (!ready(k)) return k === "opac" ? "starting" : "starting"
     var t = tileFor(k), v = current(k)
     if (t.labels) return t.labels[stepIndex(k)]
     switch (k) {
-    case "color": return titleCase(v)
+    case "color": return v === "" ? "Theme" : titleCase(v)
     case "ptr": return v === "" ? "Match" : titleCase(v)
     case "space": return titleCase(v)
-    case "bright": return Math.round(v * 100) + "%"
+    case "bright": return v < 0.01 ? "Off" : Math.round(v * 100) + "%"
     case "glow": return v < 0.01 ? "Off" : Math.max(0, Math.round((v - 0.5) * 100)) + "%"
     case "opac": return v + "%"
     case "ping": return v > 0 ? "Every " + v + " s" : "Off"
@@ -371,7 +380,7 @@ BarWidget {
     if (!ready(k)) return 1
     if (k === "bright") return dots.brightness
     if (k === "glow") return Math.min(1, dots.glowStrength / 1.5) * (0.3 + 0.7 * (i % 13) / 12)
-    if (k === "opac") return ruleLevel >= 100 ? 1 : ((i * 7 + Math.floor(i / 13) * 3) % 10) < ruleLevel / 10 ? 0.9 : 0.12
+    if (k === "opac") return opacityNow >= 100 ? 1 : ((i * 7 + Math.floor(i / 13) * 3) % 10) < opacityNow / 10 ? 0.9 : 0.12
     if (k === "border" && borderMode === "none") return 0.15
     return 1
   }
@@ -380,6 +389,7 @@ BarWidget {
   function dotColorAt(k, i, base) {
     if (k === "color" && dotsReady) {
       var pn = paletteNames(), b = Math.floor((i % 13) / 4) + 3 * Math.floor(Math.floor(i / 13) / 4)
+      if (b === 4) return dots.dotColor   // the middle swatch is the color in use
       return dots.palette[pn[(pn.indexOf(dots.colorName) + b - 4 + pn.length * 2) % pn.length]]
     }
     if (k !== "work" || !dotsReady || !dots.workspaceColors) return base

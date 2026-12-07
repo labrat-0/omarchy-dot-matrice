@@ -23,7 +23,13 @@ Item {
   property var pluginRegistry: null
 
   readonly property string themeSlug: "dot-matrice"
-  readonly property bool themeActive: String(themeFile.text()).trim() === themeSlug
+  // With the Dot Matrice theme the wallpaper is the whole desktop: its own dark
+  // grid, colored by the theme's 18 backgrounds. With any other theme it is an
+  // overlay: transparent, the dots drawn over that theme's own wallpaper, in the
+  // theme's accent color unless another color is picked.
+  readonly property bool fullTheme: String(themeFile.text()).trim() === themeSlug
+  // Brightness 0 turns the dots off (the pointer, borders and opacity keep working).
+  readonly property bool wallpaperOn: brightness > 0
 
   // The dot color follows the selected theme background: each background is
   // named for its color (01-white.png ... 18-ash.png). Omarchy replaces the
@@ -47,8 +53,21 @@ Item {
   // it has, the dots read their color from it again. If the switch never lands,
   // the pick lapses back to the background's color.
   property string pickedName: ""
-  readonly property string colorName: pickedName !== "" && palette[pickedName] ? pickedName : backgroundName
-  readonly property string dotColor: palette[colorName]
+  property string overlayColor: ""   // under other themes: "" follows the theme's accent
+  readonly property string colorName: fullTheme ? (pickedName !== "" && palette[pickedName] ? pickedName : backgroundName)
+    : (palette[overlayColor] ? overlayColor : "")
+  readonly property string dotColor: colorName !== "" ? palette[colorName] : accentHex
+  readonly property string accentHex: {
+    var m = /^\s*accent\s*=\s*"(#[0-9a-fA-F]{6})"/m.exec(String(themeColors.text()).slice(0, 16384))
+    return m ? m[1].toLowerCase() : "#f4f4f5"
+  }
+  FileView {
+    id: themeColors
+    path: root.stateDir + "/theme/colors.toml"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+  }
   onBackgroundNameChanged: if (backgroundName === pickedName) pickedName = ""
   Timer { id: pickLapse; interval: 8000; onTriggered: root.pickedName = "" }
   readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy/current"
@@ -79,7 +98,8 @@ Item {
   }
   Connections {
     target: themeFile
-    function onTextChanged() { root.refreshBackground() }
+    // A theme switch replaces the whole theme folder, so its colors are read again.
+    function onTextChanged() { root.refreshBackground(); themeColors.reload() }
   }
   Component.onCompleted: { refreshBackground(); if (nativeFile.path === "") readTheme() }
 
@@ -92,7 +112,7 @@ Item {
   // With workspace colors on, panels follow the focused workspace's color.
   readonly property string focusedColor: workspaceColors && Hyprland.focusedWorkspace
     ? colorForWorkspace(Hyprland.focusedWorkspace.id) : dotColor
-  readonly property string sharedColor: themeActive && backgroundPath !== "" && /^#[0-9a-f]{6}$/.test(focusedColor) ? focusedColor : ""
+  readonly property string sharedColor: /^#[0-9a-f]{6}$/.test(focusedColor) ? focusedColor : ""
   onSharedColorChanged: if (runtimeDir.charAt(0) === "/") colorFile.setText(sharedColor + "\n")
   FileView {
     id: colorFile
@@ -184,6 +204,8 @@ Item {
   Deadline { proc: readBackground }
   Deadline { proc: findBackground }
   Deadline { proc: borderProc }
+  Deadline { proc: opacityProc }
+  Deadline { proc: omafadeCheck }
 
   // A question to Hyprland's request socket (`j/cursorpos`, `j/clients`, ...):
   // ask() connects and sends it, the JSON answer arrives in answered(), and the
@@ -233,7 +255,7 @@ Item {
   Timer {
     interval: root.polledAt - root.lastMove < 2000 ? 33 : 100
     repeat: true
-    running: root.themeActive
+    running: root.wallpaperOn
     onTriggered: { root.polledAt = Date.now(); cursorQuery.ask() }
   }
 
@@ -254,8 +276,8 @@ Item {
   // kept in the runtime folder, so a restarted shell still knows them; only if
   // they were never seen does it reload the config instead. At start it waits a
   // moment, so the saved mode arrives first.
-  readonly property bool nativeHidden: themeActive && borderMode !== "line"
-  readonly property bool topGapOpen: themeActive && borderMode === "dots"
+  readonly property bool nativeHidden: borderMode !== "line"
+  readonly property bool topGapOpen: borderMode === "dots" && wallpaperOn
   property int themeBorder: -1
   property var themeGaps: null         // [top, right, bottom, left], logical px
   property bool nativeTouched: false   // the wallpaper has changed them since they were read
@@ -362,6 +384,7 @@ Item {
   Connections {
     target: Hyprland
     function onRawEvent(event) {
+      if (root.opacityEvents[event.name]) root.syncOpacity()
       if (event.name.indexOf("monitor") === 0) monitorsQuery.ask()
       if (event.name !== "configreloaded") return
       monitorsQuery.ask()
@@ -387,7 +410,7 @@ Item {
   Timer {
     interval: 80
     repeat: true
-    running: root.themeActive && root.dotBorder
+    running: root.wallpaperOn && root.dotBorder
     onTriggered: focusQuery.ask()
   }
 
@@ -454,14 +477,20 @@ Item {
     return JSON.stringify({ brightness: root.brightness, glowStrength: root.glowStrength, density: root.density,
       workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", pattern: root.pattern, border: root.dotBorder, borderMode: root.borderMode,
       color: root.colorName, colors: Object.keys(root.palette),
-      palette: root.palette, themeActive: root.themeActive })
+      palette: root.palette, fullTheme: root.fullTheme, overlayColor: root.overlayColor,
+      opacity: root.opacityLevel, opacityHere: root.opacityHere })
   }
 
   // Picking a color: the dots change now; the background file is looked up and
   // set a moment after the last pick, so stepping through colors stays smooth.
   function setColor(name) {
     name = String(name || "")
-    if (!palette[name] || !root.themeActive) return "no"
+    if (!root.fullTheme) {   // an overlay: just the dots, the theme's wallpaper stays
+      if (name !== "" && name !== "theme" && !palette[name]) return "no"
+      root.overlayColor = palette[name] ? name : ""
+      return "ok"
+    }
+    if (!palette[name]) return "no"
     root.pickedName = name === root.backgroundName ? "" : name
     pickLapse.restart()
     commitColor.restart()
@@ -493,13 +522,109 @@ Item {
     }
   }
 
+  // ------------------------------------------------------------ window opacity
+  // One rule for every window, new ones too: opacity L% (100 is solid). Video
+  // windows and fullscreen windows always stay solid: known players and video
+  // apps, video sites installed as web apps (judged by title), picture-in-
+  // picture, and anything that tells Hyprland it shows video. A video in an
+  // ordinary browser tab follows the rule until it goes fullscreen. Opacity is
+  // set per window with Hyprland's set_prop (0.55+), batched into one `hyprctl
+  // eval` after windows change, and put back to solid when the plugin stops.
+  // If OmaFade is installed it owns window opacity, and this stays out of the way.
+  // (The detection patterns are OmaFade's, same author, MIT.)
+  property int opacityLevel: 100
+  property bool omafadeHere: true      // assume yes until asked, so nothing is touched twice
+  readonly property bool opacityHere: !omafadeHere
+  readonly property var videoClassPattern: /^(mpv|vlc|org\.videolan\.vlc|celluloid|io\.github\.celluloid_player\.celluloid|haruna|org\.kde\.haruna|totem|org\.gnome\.totem|org\.gnome\.showtime|smplayer|mplayer|kodi|stremio|freetube|jellyfinmediaplayer|com\.github\.iwalton3\.jellyfin-media-player|plexmediaplayer|mpc-qt|io\.github\.mpc_qt\.mpc-qt|org\.kde\.dragonplayer|discord|vesktop|webcord|legcord|equibop)$/i
+  readonly property var videoSitePattern: /(youtube|netflix|twitch|primevideo|disneyplus|hulu|vimeo|crunchyroll|plex|jellyfin|tubi|peacocktv|paramountplus|discord|twitter)\.|(^|[-.])x\.com__/i
+  readonly property var videoTitlePattern: /\b(YouTube|Discord)\b| \/ X( - |$)|^X( - |$)| - (Netflix|Twitch|Prime Video|Disney\+|Hulu|Vimeo|Crunchyroll|Plex|Jellyfin)( - |$)|^(Netflix|Twitch|Prime Video|Disney\+|Hulu|Plex|Jellyfin)( - |$)/
+  readonly property var pwaClassPattern: /^(chrome|chromium|brave|msedge|vivaldi|opera|thorium|helium)-|^FFPWA-/i
+  readonly property var pipPattern: /^picture.in.picture$/i
+  function keepSolid(c) {
+    if (Number(c.fullscreen || 0) > 0 || String(c.contentType || "") === "video") return true
+    var cls = String(c["class"] || c.initialClass || ""), title = String(c.title || "")
+    if (videoClassPattern.test(cls) || videoSitePattern.test(cls) || pipPattern.test(title)) return true
+    return pwaClassPattern.test(cls) && videoTitlePattern.test(title)
+  }
+  function lua(value) { return "\"" + String(value).replace(/\\/g, "\\\\").replace(/"/g, "\\\"") + "\"" }
+  function propCall(addr, prop, value) {
+    return "hl.dispatch(hl.dsp.window.set_prop({ window = " + lua("address:" + addr) + ", prop = " + lua(prop) + ", value = " + lua(value) + " }))"
+  }
+  function levelLines(addr, percent) {
+    var solid = percent >= 100, amount = solid ? "1" : (percent / 100).toFixed(2), over = solid ? "false" : "true"
+    return [propCall(addr, "opacity", amount), propCall(addr, "opacity_override", over),
+            propCall(addr, "opacity_inactive", amount), propCall(addr, "opacity_inactive_override", over),
+            propCall(addr, "opacity_fullscreen", amount), propCall(addr, "opacity_fullscreen_override", over),
+            // See-through means see-through: blur would smear the desktop into a solid look.
+            propCall(addr, "no_blur", solid ? "unset" : "true")]
+  }
+  property var opacityApplied: ({})    // window address -> level last set
+  property bool opacityAgain: false
+  function syncOpacity() { if (opacityHere || Object.keys(opacityApplied).length) opacityTimer.restart() }
+  Timer { id: opacityTimer; interval: 150; onTriggered: windowsQuery.ask() }
+  HyprQuery {
+    id: windowsQuery
+    request: "j/clients"
+    limit: 262144
+    onAnswered: function(list) {
+      if (!Array.isArray(list)) return
+      var lines = [], next = {}
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i], addr = String(c && c.address || "")
+        if (!/^0x[0-9a-fA-F]{1,16}$/.test(addr) || c.mapped === false) continue
+        var want = root.opacityHere && !root.keepSolid(c) ? root.opacityLevel : 100
+        var had = root.opacityApplied[addr]
+        if (want < 100 || had !== undefined) next[addr] = want
+        if (had !== want && (want < 100 || had !== undefined)) lines = lines.concat(root.levelLines(addr, want))
+      }
+      for (var a in next) if (next[a] >= 100) delete next[a]
+      root.opacityApplied = next
+      if (lines.length) root.runOpacity(["do"].concat(lines, ["end"]).join("\n"))
+    }
+  }
+  function runOpacity(script) {
+    if (opacityProc.running) { opacityAgain = true; return }
+    opacityProc.command = ["/usr/bin/hyprctl", "eval", script]
+    opacityProc.running = true
+  }
+  Process {
+    id: opacityProc
+    clearEnvironment: true
+    environment: root.helperEnv
+    onExited: if (root.opacityAgain) { root.opacityAgain = false; root.syncOpacity() }
+  }
+  onOpacityLevelChanged: syncOpacity()
+  onOpacityHereChanged: syncOpacity()
+  // Is OmaFade installed? Asked at start, half a minute later, and when the level changes.
+  function checkOmafade() { if (!omafadeCheck.running) omafadeCheck.running = true }
+  Process {
+    id: omafadeCheck
+    command: ["/usr/bin/omarchy-shell", "io.github.labrat-0.omafade", "status"]
+    stdout: StdioCollector { }
+    onExited: function(code) { root.omafadeHere = code === 0 }
+  }
+  Timer { interval: 30000; running: true; triggeredOnStart: true; onTriggered: root.checkOmafade() }
+  readonly property var opacityEvents: ({ openwindow: true, windowtitlev2: true, fullscreen: true, movewindowv2: true })
+
+  // When the plugin stops (disabled, shell reloaded), put windows back to solid
+  // and the border and top gap back to the theme's.
+  Component.onDestruction: {
+    var lines = []
+    for (var a in opacityApplied) lines = lines.concat(levelLines(a, 100))
+    if (nativeTouched && themeBorder >= 0 && themeGaps)
+      lines.push("hl.config({ general = { border_size = " + themeBorder + ", gaps_out = { top = " + themeGaps[0] + ", right = "
+                 + themeGaps[1] + ", bottom = " + themeGaps[2] + ", left = " + themeGaps[3] + " } } })")
+    if (lines.length) Quickshell.execDetached(["/usr/bin/hyprctl", "eval", ["do"].concat(lines, ["end"]).join("\n")])
+  }
+
   // One way in for every setting, used by the panel directly and by the
   // commands below. Switches take true/false or "on"/"off"; anything out of
   // range is ignored. Returns the settings as JSON.
   function apply(key, value) {
     var flag = value === true || value === "on" ? 1 : (value === false || value === "off" ? 0 : -1)
     switch (key) {
-    case "brightness": brightness = clampNumber(value, 0.2, 1, brightness); break
+    case "brightness": var b = clampNumber(value, 0, 1, brightness); brightness = b < 0.1 ? 0 : Math.max(0.2, b); break
+    case "opacity": var o = Math.round(clampNumber(value, 50, 100, opacityLevel)); opacityLevel = o; checkOmafade(); break
     case "glowStrength": glowStrength = clampNumber(value, 0, 1.5, glowStrength); break
     case "density": if (densities[value]) density = value; break
     case "pattern": if (patterns.indexOf(value) >= 0) pattern = value; break
@@ -516,6 +641,7 @@ Item {
       break
     case "cursorColor": if (value === "match" || value === "" || palette[value]) cursorColor = palette[value] ? value : ""; break
     case "color": setColor(value); break
+    case "overlayColor": overlayColor = palette[value] ? value : ""; break
     }
     return settingsJson()
   }
@@ -523,7 +649,7 @@ Item {
   IpcHandler {
     target: "io.github.labrat-0.dot-matrice"
     function status(): string {
-      return JSON.stringify({ themeActive: root.themeActive, background: root.backgroundPath, dotColor: root.dotColor, cursor: [root.cursor.x, root.cursor.y],
+      return JSON.stringify({ fullTheme: root.fullTheme, background: root.backgroundPath, dotColor: root.dotColor, cursor: [root.cursor.x, root.cursor.y],
         msSinceMove: Math.round(Date.now() - root.lastMove), trail: root.trail.length })
     }
     function settings(): string { return root.settingsJson() }
@@ -538,6 +664,7 @@ Item {
     function setPing(value: string): string { return root.apply("ping", value) }
     function setCursorColor(name: string): string { return root.apply("cursorColor", name) }
     function setColor(name: string): string { return root.setColor(name) }
+    function setOpacity(percent: string): string { return root.apply("opacity", percent) }
   }
 
   Variants {
@@ -547,8 +674,8 @@ Item {
       id: win
       required property var modelData
       screen: modelData
-      visible: root.themeActive
-      color: "#0a0a0b"
+      visible: root.wallpaperOn
+      color: root.fullTheme ? "#0a0a0b" : "transparent"
       anchors { top: true; bottom: true; left: true; right: true }
       exclusionMode: ExclusionMode.Ignore
       WlrLayershell.namespace: "labrat-dot-matrice"
