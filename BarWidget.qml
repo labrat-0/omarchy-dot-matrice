@@ -39,9 +39,22 @@ BarWidget {
     workspaceColors: svc.workspaceColors, cursor: svc.dotCursor, border: svc.borderMode,
     ping: svc.pingEvery, cursorColor: svc.cursorColor, square: svc.squareDots,
     colorName: svc.colorName, palette: svc.palette, dotColor: svc.dotColor, fullTheme: svc.fullTheme,
-    overlayColor: svc.overlayColor, opacity: svc.opacityLevel, opacityHere: svc.opacityHere
+    overlayColor: svc.overlayColor, opacity: svc.opacityLevel, opacityHere: svc.opacityHere, enabled: svc.enabled
   } : null
   readonly property bool dotsReady: dots !== null
+  readonly property bool powered: !dots || dots.enabled
+
+  // The power switch. Off puts the desktop back to normal; with OmaFade owning
+  // opacity, its level is remembered and windows go solid until it is back on.
+  property int fadeLevelSaved: Number(setting("dotFadeLevel", 0)) || 0
+  function setPower(on) {
+    if (!svc) return
+    if (opacityViaFade) {
+      if (!on && ruleLevel < 100) { fadeLevelSaved = ruleLevel; setRule(100) }
+      else if (on && fadeLevelSaved > 0) { setRule(fadeLevelSaved); fadeLevelSaved = 0 }
+    }
+    setDot("enabled", on)
+  }
   readonly property bool roundDots: !dots || !dots.square
   readonly property string dotHex: dots ? dots.dotColor : "#f4f4f5"
   function paletteNames() { return dots ? Object.keys(dots.palette) : [] }
@@ -67,6 +80,7 @@ BarWidget {
     svc.apply("shape", setting("dotRound", true) !== false ? "round" : "block")
     svc.apply("cursorColor", String(setting("dotCursorColor", "")))
     svc.apply("overlayColor", String(setting("dotOverlayColor", "")))
+    svc.apply("enabled", setting("dotEnabled", true) !== false)
     // Windows start at 80% the first time, so the dots show through them.
     svc.apply("opacity", num(setting("dotOpacity", 80), 80, 50, 100))
   }
@@ -91,6 +105,8 @@ BarWidget {
       dotPing: dots.ping,
       dotRound: roundDots,
       dotOverlayColor: dots.overlayColor,
+      dotEnabled: dots.enabled,
+      dotFadeLevel: fadeLevelSaved,
       dotOpacity: dots.opacity
     })
   }
@@ -198,6 +214,7 @@ BarWidget {
     var parts = []
     if (dotsReady) parts.push(titleCase(dots.colorName) + " dots")
     if (ready("opac")) parts.push(opacityNow >= 100 ? "windows solid" : opacityNow + "% windows")
+    if (!powered) return "OmaDots · off"
     return "OmaDots" + (parts.length ? " · " + parts.join(" · ") : "")
   }
 
@@ -221,12 +238,13 @@ BarWidget {
           readonly property real ratio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
           width: Math.round(Style.space(17) * ratio); height: width
           scale: 1 / ratio
-          readonly property string sig: String(root.dotsReady ? root.dotHex : root.barInk) + root.roundDots
+          readonly property string sig: String(root.dotsReady && root.powered ? root.dotHex : root.barInk) + root.roundDots + root.powered
           onSigChanged: requestPaint()
           onPaint: {
             var ctx = getContext("2d"), n = 5, cell = width / n
             ctx.reset()
-            ctx.fillStyle = root.dotsReady ? root.dotHex : root.barInk
+            ctx.fillStyle = root.dotsReady && root.powered ? root.dotHex : root.barInk
+            ctx.globalAlpha = root.powered ? 1 : 0.55
             for (var i = 0; i < n * n; i++) {
               var r = cell * 0.5 * Number(root.logoLevels.charAt(i)) / 9
               if (r <= 0) continue
@@ -478,8 +496,83 @@ BarWidget {
       id: board
       spacing: Style.space(10)
 
+      // The header: the name, and the power switch.
+      Item {
+        width: tileGrid.width
+        height: Style.space(22)
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          font.family: root.face
+          font.pixelSize: Style.space(11)
+          font.letterSpacing: Style.space(2)
+          color: root.ink
+          opacity: 0.8
+          text: "OMADOTS"
+        }
+        Row {
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Style.space(8)
+          Text {
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            font.family: root.face
+            font.pixelSize: Style.space(10)
+            font.letterSpacing: Style.space(1)
+            color: root.powered ? root.accent : root.ink
+            opacity: root.powered ? 1 : 0.6
+            text: root.powered ? "ON" : "OFF"
+          }
+          // A switch made of dots: a track of small dots and one big dot that slides.
+          Item {
+            id: power
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(34); height: Style.space(16)
+            readonly property color tint: root.powered ? root.accent : root.ink
+            Rectangle {
+              anchors.fill: parent
+              radius: height / 2
+              color: "transparent"
+              border.width: 1
+              border.color: power.tint
+              opacity: powerArea.containsMouse ? 0.9 : 0.5
+            }
+            Row {
+              anchors.centerIn: parent
+              spacing: Style.space(2.5)
+              Repeater {
+                model: 5
+                Rectangle { width: root.fineDot; height: width; radius: root.roundDots ? width / 2 : 0; color: power.tint; opacity: 0.35 }
+              }
+            }
+            Rectangle {
+              width: Style.space(10); height: width
+              radius: root.roundDots ? width / 2 : Style.space(2)
+              anchors.verticalCenter: parent.verticalCenter
+              x: root.powered ? parent.width - width - Style.space(3) : Style.space(3)
+              Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+              color: power.tint
+              opacity: root.powered ? 1 : 0.55
+              layer.enabled: root.powered
+              layer.effect: MultiEffect { shadowEnabled: true; shadowColor: root.accent; shadowBlur: 0.6; shadowHorizontalOffset: 0; shadowVerticalOffset: 0 }
+            }
+            MouseArea {
+              id: powerArea
+              anchors.fill: parent
+              anchors.margins: -Style.space(4)
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.setPower(!root.powered)
+            }
+          }
+        }
+      }
+
       Grid {
         id: tileGrid
+        opacity: root.powered ? 1 : 0.35
+        Behavior on opacity { NumberAnimation { duration: 160 } }
         columns: 4
         columnSpacing: Style.space(9)
         rowSpacing: Style.space(4)

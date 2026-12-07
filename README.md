@@ -55,6 +55,10 @@ Click the OmaDots mark in the bar, a round halftone dot in your current color.
 
 [Watch the panel clip (panel-demo.mp4)](panel-demo.mp4)
 
+The switch at the top turns OmaDots on and off. Off puts the desktop back to normal (no dots, your
+normal pointer, solid windows, Hyprland's own border) and keeps every setting for when it is back
+on.
+
 Twelve tiles, each a small dot picture with a one-word label. Click a tile to step it to its next
 value, right-click to step back, or scroll over it. The picture changes to show the value, the
 dots under it show which step you are on, and hovering a tile names it and its value at the
@@ -141,9 +145,9 @@ one row of dots (it grows with the spacing), so the border shows above the windo
 windows and empty desktops show none.
 
 Hyprland's own border and top gap are set by the wallpaper: the border width goes to 0 for DOTS
-and NONE, the top gap opens for DOTS, and both go back to what your theme sets for LINE. They are
-always set, never toggled, so they cannot fall out of step, and they come back on their own when
-you switch to another theme. The theme's own values are noted in `$XDG_RUNTIME_DIR/dot-matrice-native`
+and NONE, and the top gap opens for DOTS. They are always set, never toggled, so they cannot fall
+out of step. For LINE, with OmaDots off, or when the plugin stops, the config is reloaded, so they
+return to exactly what it says. The gap's other sides are noted in `$XDG_RUNTIME_DIR/dot-matrice-native`
 so a restarted shell still knows them.
 
 ## Command line
@@ -164,6 +168,7 @@ omarchy-shell io.github.labrat-0.dot-matrice setCursorColor match   # or a color
 omarchy-shell io.github.labrat-0.dot-matrice setPing 7          # off, 5, 7, 10
 omarchy-shell io.github.labrat-0.dot-matrice setBorder dots     # line, dots, none
 omarchy-shell io.github.labrat-0.dot-matrice setOpacity 80      # 50 to 100 (OmaFade handles it if installed)
+omarchy-shell io.github.labrat-0.dot-matrice setEnabled off     # the power switch: on, off
 ```
 
 Out-of-range values are clamped and anything else is ignored. Values set here last until the
@@ -181,8 +186,8 @@ process is spawned for it, and the panel's tiles cost nothing while it is closed
 The current dot color is written to `$XDG_RUNTIME_DIR/dot-matrice-color` (your private,
 per-session runtime folder; empty under other themes). [OmaFade](https://github.com/labrat-0/omarchy-omafade)
 reads it so its popup's dot backdrop matches your desktop, and other widgets are welcome to read it
-too. Besides that file, the plugin writes only `dot-matrice-native` next to it (your theme's border
-and gap, see [Window borders](#window-borders)), the dot pointer's cursor theme, and its own settings
+too. Besides that file, the plugin writes only `dot-matrice-native` next to it (the gap's sides, see
+[Window borders](#window-borders)), the dot pointer's cursor theme, and its own settings
 in its bar entry.
 
 ## Troubleshooting

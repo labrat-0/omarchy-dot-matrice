@@ -28,8 +28,11 @@ Item {
   // overlay: transparent, the dots drawn over that theme's own wallpaper, in the
   // theme's accent color unless another color is picked.
   readonly property bool fullTheme: String(themeFile.text()).trim() === themeSlug
+  // The master switch: off puts everything back to normal (no dots, the normal
+  // pointer, the theme's border and gap, solid windows) and keeps the settings.
+  property bool enabled: true
   // Brightness 0 turns the dots off (the pointer, borders and opacity keep working).
-  readonly property bool wallpaperOn: brightness > 0
+  readonly property bool wallpaperOn: enabled && brightness > 0
 
   // The dot color follows the selected theme background: each background is
   // named for its color (01-white.png ... 18-ash.png). Omarchy replaces the
@@ -178,8 +181,9 @@ Item {
   }
   // Start and stop with the switch; a new color restarts it, after the old one
   // has put the default pointer back, so it redraws in the new color.
-  function syncCursor() { cursorProc.running = dotCursor && cursorHelper !== "" }
+  function syncCursor() { cursorProc.running = enabled && dotCursor && cursorHelper !== "" }
   onDotCursorChanged: syncCursor()
+  onEnabledChanged: { syncCursor(); syncOpacity() }
   onCursorHexChanged: if (dotCursor) { cursorProc.running = false; cursorRestart.restart() }
   Timer { id: cursorRestart; interval: 500; repeat: false; onTriggered: root.syncCursor() }
   Process {
@@ -269,18 +273,17 @@ Item {
 
   // Hyprland's own border and top gap. DOTS and NONE hide the border (width 0);
   // DOTS also opens a top gap just tall enough for one row of dots, so the dot
-  // border shows above the window too instead of behind the bar. LINE, or the
-  // theme being off, puts back what the theme sets. Both are always set, never
-  // toggled, in one `hyprctl eval`. The theme's own values are read whenever the
-  // wallpaper has not changed them (at start and after every config reload) and
-  // kept in the runtime folder, so a restarted shell still knows them; only if
-  // they were never seen does it reload the config instead. At start it waits a
-  // moment, so the saved mode arrives first.
-  readonly property bool nativeHidden: borderMode !== "line"
+  // border shows above the window too instead of behind the bar. Both are set
+  // in one `hyprctl eval`. Putting them back (LINE, OmaDots off, the plugin
+  // stopping) reloads the config, so they return to exactly what it says, with
+  // nothing remembered that could go stale; after any reload whatever is still
+  // wanted is set again. The gap's other sides are read from Hyprland while
+  // untouched, and kept in the runtime folder so a restarted shell knows them.
+  // At start it waits a moment, so the saved mode arrives first.
+  readonly property bool nativeHidden: enabled && borderMode !== "line"
   readonly property bool topGapOpen: borderMode === "dots" && wallpaperOn
-  property int themeBorder: -1
   property var themeGaps: null         // [top, right, bottom, left], logical px
-  property bool nativeTouched: false   // the wallpaper has changed them since they were read
+  property bool nativeTouched: false   // the wallpaper has changed them since the last reload
   property string nativeApplied: ""
   property bool borderReady: false
   property bool borderAgain: false
@@ -289,32 +292,24 @@ Item {
   onGapTopChanged: syncNative()
   Timer { interval: 3000; running: true; onTriggered: { root.borderReady = true; root.syncNative() } }
 
-  function noteTheme(border, gaps) {
-    if (nativeTouched) return
-    if (border !== null) themeBorder = border
-    if (gaps !== null) themeGaps = gaps
-    if (themeBorder >= 0 && themeGaps && runtimeDir.charAt(0) === "/")
-      nativeFile.setText(JSON.stringify({ border: themeBorder, gaps: themeGaps }) + "\n")
-    syncNative()
-  }
-  HyprQuery {
-    id: borderQuery
-    request: "j/getoption general:border_size"
-    onAnswered: function(o) {
-      var n = o ? Math.round(Number(o.int)) : NaN
-      if (n >= 0 && n <= 50) root.noteTheme(n, null)
-    }
-  }
   HyprQuery {
     id: gapsQuery
     request: "j/getoption general:gaps_out"
     onAnswered: function(o) {
       var v = o && typeof o.css === "string" ? o.css.trim().split(/\s+/).map(Number) : []
       if (v.length === 1) v = [v[0], v[0], v[0], v[0]]
-      if (v.length === 4 && v.every(function(n) { return n >= 0 && n <= 200 })) root.noteTheme(null, v.map(Math.round))
+      if (root.nativeTouched || v.length !== 4 || !v.every(function(n) { return n >= 0 && n <= 200 })) return
+      root.themeGaps = v.map(Math.round)
+      if (root.runtimeDir.charAt(0) === "/") nativeFile.setText(JSON.stringify({ gaps: root.themeGaps }) + "\n")
+      root.syncNative()
     }
   }
-  function readTheme() { borderQuery.ask(); gapsQuery.ask() }
+  function readTheme() { gapsQuery.ask() }
+  HyprQuery {
+    id: startQuery
+    request: "j/getoption general:border_size"
+    onAnswered: function(o) { root.nativeTouched = o && Number(o.int) === 0; root.syncNative() }
+  }
   FileView {
     id: nativeFile
     path: root.runtimeDir.charAt(0) === "/" ? root.runtimeDir + "/dot-matrice-native" : ""
@@ -323,11 +318,11 @@ Item {
     onLoaded: {
       var d = null
       try { d = JSON.parse(String(text()).slice(0, 512)) } catch (e) { d = null }
-      var ok = d && d.border >= 0 && d.border <= 50 && Array.isArray(d.gaps) && d.gaps.length === 4
-        && d.gaps.every(function(n) { return n >= 0 && n <= 200 })
-      if (ok) {   // a shell from earlier in this session read them; the live values may be ours
-        root.themeBorder = Math.round(d.border); root.themeGaps = d.gaps.map(Math.round); root.nativeTouched = true
-        root.syncNative()
+      if (d && Array.isArray(d.gaps) && d.gaps.length === 4 && d.gaps.every(function(n) { return n >= 0 && n <= 200 })) {
+        // A shell from earlier in this session read them. Whatever the wallpaper
+        // changes includes a zero border, so a zero border now means it was left changed.
+        root.themeGaps = d.gaps.map(Math.round)
+        startQuery.ask()
       } else root.readTheme()
     }
     onLoadFailed: root.readTheme()
@@ -336,16 +331,14 @@ Item {
   function syncNative() {
     if (!borderReady) return
     if (borderProc.running) { borderAgain = true; return }
-    var known = themeBorder >= 0 && themeGaps
+    var parts = []
+    if (nativeHidden) parts.push("border_size = 0")
+    if (themeGaps && (gapTop !== themeGaps[0] || (nativeTouched && parts.length)))
+      parts.push("gaps_out = { top = " + gapTop + ", right = " + themeGaps[1] + ", bottom = " + themeGaps[2] + ", left = " + themeGaps[3] + " }")
     var cmd
-    if (known) {
-      var g = "gaps_out = { top = " + gapTop + ", right = " + themeGaps[1] + ", bottom = " + themeGaps[2] + ", left = " + themeGaps[3] + " }"
-      cmd = ["/usr/bin/hyprctl", "eval", "hl.config({ general = { border_size = " + (nativeHidden ? 0 : themeBorder) + ", " + g + " } })"]
-    } else if (nativeHidden) {
-      cmd = ["/usr/bin/hyprctl", "eval", "hl.config({ general = { border_size = 0 } })"]
-    } else if (nativeTouched) {
-      cmd = ["/usr/bin/hyprctl", "reload"]   // the theme's values were never seen: let the config put them back
-    } else return
+    if (parts.length) cmd = ["/usr/bin/hyprctl", "eval", "hl.config({ general = { " + parts.join(", ") + " } })"]
+    else if (nativeTouched) cmd = ["/usr/bin/hyprctl", "reload"]   // back to exactly what the config says
+    else return
     var key = cmd.join(" ")
     if (key === nativeApplied) return
     nativeApplied = key
@@ -388,8 +381,9 @@ Item {
       if (event.name.indexOf("monitor") === 0) monitorsQuery.ask()
       if (event.name !== "configreloaded") return
       monitorsQuery.ask()
-      root.nativeTouched = false; root.nativeApplied = ""   // the config put the theme's values back
+      root.nativeTouched = false; root.nativeApplied = ""   // the config put its own values back
       root.readTheme()
+      root.opacityApplied = ({}); root.syncOpacity()       // and window opacity is set again
     }
   }
   property var focusRect: ({ x: 0, y: 0, w: 0, h: 0, monitor: -1 })
@@ -478,7 +472,7 @@ Item {
       workspaceColors: root.workspaceColors, cursor: root.dotCursor, cursorColor: root.cursorColor, ping: root.pingEvery, shape: root.squareDots ? "block" : "round", pattern: root.pattern, border: root.dotBorder, borderMode: root.borderMode,
       color: root.colorName, colors: Object.keys(root.palette),
       palette: root.palette, fullTheme: root.fullTheme, overlayColor: root.overlayColor,
-      opacity: root.opacityLevel, opacityHere: root.opacityHere })
+      opacity: root.opacityLevel, opacityHere: root.opacityHere, enabled: root.enabled })
   }
 
   // Picking a color: the dots change now; the background file is looked up and
@@ -572,7 +566,7 @@ Item {
       for (var i = 0; i < list.length; i++) {
         var c = list[i], addr = String(c && c.address || "")
         if (!/^0x[0-9a-fA-F]{1,16}$/.test(addr) || c.mapped === false) continue
-        var want = root.opacityHere && !root.keepSolid(c) ? root.opacityLevel : 100
+        var want = root.opacityHere && root.enabled && !root.keepSolid(c) ? root.opacityLevel : 100
         var had = root.opacityApplied[addr]
         if (want < 100 || had !== undefined) next[addr] = want
         if (had !== want && (want < 100 || had !== undefined)) lines = lines.concat(root.levelLines(addr, want))
@@ -607,14 +601,12 @@ Item {
   readonly property var opacityEvents: ({ openwindow: true, windowtitlev2: true, fullscreen: true, movewindowv2: true })
 
   // When the plugin stops (disabled, shell reloaded), put windows back to solid
-  // and the border and top gap back to the theme's.
+  // and the border and top gap back to what the config says.
   Component.onDestruction: {
     var lines = []
     for (var a in opacityApplied) lines = lines.concat(levelLines(a, 100))
-    if (nativeTouched && themeBorder >= 0 && themeGaps)
-      lines.push("hl.config({ general = { border_size = " + themeBorder + ", gaps_out = { top = " + themeGaps[0] + ", right = "
-                 + themeGaps[1] + ", bottom = " + themeGaps[2] + ", left = " + themeGaps[3] + " } } })")
     if (lines.length) Quickshell.execDetached(["/usr/bin/hyprctl", "eval", ["do"].concat(lines, ["end"]).join("\n")])
+    if (nativeTouched) Quickshell.execDetached(["/usr/bin/hyprctl", "reload"])
   }
 
   // One way in for every setting, used by the panel directly and by the
@@ -642,6 +634,7 @@ Item {
     case "cursorColor": if (value === "match" || value === "" || palette[value]) cursorColor = palette[value] ? value : ""; break
     case "color": setColor(value); break
     case "overlayColor": overlayColor = palette[value] ? value : ""; break
+    case "enabled": if (flag >= 0) enabled = flag === 1; break
     }
     return settingsJson()
   }
@@ -665,6 +658,7 @@ Item {
     function setCursorColor(name: string): string { return root.apply("cursorColor", name) }
     function setColor(name: string): string { return root.setColor(name) }
     function setOpacity(percent: string): string { return root.apply("opacity", percent) }
+    function setEnabled(state: string): string { return root.apply("enabled", state) }
   }
 
   Variants {
