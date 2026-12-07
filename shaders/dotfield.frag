@@ -97,7 +97,7 @@ void main() {
   float pr = mix(pushR * 0.45, pushR, mouseK);
   bool nearMouse = push > 0.001 && length(s - mouse) < pr + 3.0 * gap;
   // Trail width is fixed (a slim streak); `glowStrength` sets how bright.
-  const float coreR = 5.0;                            // trail half-width, logical px
+  const float coreR = 8.0;                            // trail half-width, logical px
 
   for (int j = -3; j <= 3; j++) {
     for (int i = -3; i <= 3; i++) {
@@ -128,7 +128,8 @@ void main() {
           float scan = (mod(c.y, 2.0) < 1.0 ? 1.0 : 0.42) * (0.66 + 0.34 * hash(c + 17.0));
           // Smoke: as the trail ages, more dots drop out, at random per dot.
           float smoke = smoothstep(tr.y * 1.1 - 0.1, tr.y * 1.1 + 0.15, hash(c + 41.0));
-          litScan = min(1.0, glowStrength * 3.0 * tr.x * scan * mix(1.0, smoke, tr.y));
+          // Strong on purpose: it has to show through see-through windows too.
+          litScan = min(1.0, glowStrength * 5.0 * tr.x * scan * mix(1.0, smoke, tr.y));
         }
         a += (0.98 - a) * litScan;
       }
@@ -137,7 +138,7 @@ void main() {
       if (pulse > 0.001 && glowStrength > 0.001) {
         float near = max(0.0, 1.0 - length(s0 - mouse) / (pushR * 0.55));
         float twinkle = smoothstep(0.62, 0.98, 0.5 + 0.5 * sin(6.2832 * (pulseT * 1.3 + hash(c + 7.0))));
-        float lit = min(1.0, glowStrength * 2.2 * pulse * near * twinkle * 2.0);
+        float lit = min(1.0, glowStrength * 2.2 * pulse * near * twinkle * 3.5);
         a += (0.98 - a) * lit;
         litScan = max(litScan, lit);
       }
@@ -161,7 +162,7 @@ void main() {
 
       vec2 dv = abs(s - pos) * dpr;
       float px = mix(length(dv), max(dv.x, dv.y), squareDots);   // round: distance; square: the larger axis
-      float sgl = sg * (1.0 + 0.3 * litScan + 0.35 * ring);
+      float sgl = sg * (1.0 + 1.4 * litScan + 0.35 * ring);   // lit dots grow, so they read through glass
       float soft = exp(-px * px / (2.0 * sgl * sgl));
       float hard = 1.0 - smoothstep(sgl * 1.0, sgl * 1.45, px);   // a small square with a soft edge
       float k = mix(soft, hard, squareDots) * min(1.0, edge * (1.0 + max(litScan, ring)));
@@ -175,7 +176,7 @@ void main() {
   float alpha = clamp(best * intensity, 0.0, 1.0) * clamp(level, 0.0, 1.0) * qt_Opacity;
   // The trail and the window border are highlights: their dots stay bright
   // whatever the master level is, and run a little whiter at the core.
-  alpha = max(alpha, clamp(max(ringBest, bestLit * best * intensity), 0.0, 1.0) * 0.95 * qt_Opacity);
-  vec3 color = mix(tint.rgb, vec3(1.0), 0.55 * clamp(max(bestLit, ringBest), 0.0, 1.0));
+  alpha = max(alpha, clamp(max(ringBest, bestLit * best * intensity * 1.6), 0.0, 1.0) * qt_Opacity);
+  vec3 color = mix(tint.rgb, vec3(1.0), clamp(0.85 * bestLit + 0.55 * ringBest, 0.0, 0.9));   // white-hot cores
   fragColor = vec4(color * alpha, alpha);
 }
