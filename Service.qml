@@ -104,7 +104,7 @@ Item {
     // A theme switch replaces the whole theme folder, so its colors are read again.
     function onTextChanged() { root.refreshBackground(); themeColors.reload() }
   }
-  Component.onCompleted: { refreshBackground(); if (nativeFile.path === "") readTheme() }
+  Component.onCompleted: { refreshBackground(); readTitlebars(); if (nativeFile.path === "") readTheme() }
 
   // Share the dot color so other widgets can match it (OmaFade's popup does).
   // Empty while another theme is active, so they fall back to their own tint.
@@ -383,6 +383,7 @@ Item {
       if (event.name.indexOf("monitor") === 0) monitorsQuery.ask()
       if (event.name !== "configreloaded") return
       monitorsQuery.ask()
+      root.readTitlebars()
       root.nativeTouched = false; root.nativeApplied = ""   // the config put its own values back
       root.readTheme()
       root.opacityApplied = ({}); root.syncOpacity()       // and window opacity is set again
@@ -397,11 +398,41 @@ Item {
       && Array.isArray(w.at) && Array.isArray(w.size) && Number(w.size[0]) > 0 && Number(w.size[1]) > 0
     if (!ok) { focusValid = false; return }
     var r = { x: Number(w.at[0]), y: Number(w.at[1]), w: Number(w.size[0]), h: Number(w.size[1]), monitor: Number(w.monitor) }
+    // Omarchy draws a titlebar above every floating window (outside the size
+    // Hyprland reports), so the border goes around that too.
+    if (w.floating === true && titlebarHeight > 0 && !noTitlebar(w)) { r.y -= titlebarHeight; r.h += titlebarHeight }
     if (r.x !== focusRect.x || r.y !== focusRect.y || r.w !== focusRect.w || r.h !== focusRect.h || r.monitor !== focusRect.monitor) focusRect = r
     focusValid = true
   }
 
   HyprQuery { id: focusQuery; request: "j/activewindow"; onAnswered: function(w) { root.noteFocus(w) } }
+
+  // Omarchy's floating-window titlebars (its hyprbars plugin): their height while
+  // they are on, 0 while they are off or not installed. Asked at start and after
+  // each config reload. Apps Omarchy leaves without one (browsers with their own
+  // frame, picture-in-picture, its webcam overlay and Hermes HUD) are skipped.
+  property int titlebarHeight: 0
+  property bool titlebarsOn: false
+  HyprQuery {
+    id: titlebarOnQuery
+    request: "j/getoption plugin:hyprbars:enabled"
+    onAnswered: function(o) { root.titlebarsOn = !!(o && (o.bool === true || Number(o.int) === 1)); titlebarSizeQuery.ask() }
+  }
+  HyprQuery {
+    id: titlebarSizeQuery
+    request: "j/getoption plugin:hyprbars:bar_height"
+    onAnswered: function(o) {
+      var n = o ? Math.round(Number(o.int)) : 0
+      root.titlebarHeight = root.titlebarsOn && n > 0 && n <= 100 ? n : 0
+    }
+  }
+  function readTitlebars() { titlebarOnQuery.ask() }
+  readonly property var selfFramedPattern: /^((google-)?[cC]hrom(e|ium)|[bB]rave-(browser|origin)|[mM]icrosoft-edge|Vivaldi-stable|helium|WebcamOverlay-(small|medium|large))$/
+  function noTitlebar(w) {
+    var tags = Array.isArray(w.tags) ? w.tags.join(" ") : ""
+    return selfFramedPattern.test(String(w["class"] || "")) || /\bpip\b/.test(tags)
+      || (String(w["class"] || "") === "Hermes" && String(w.title || "") === "Hermes HUD")
+  }
 
   // Windows only move after something happens (a Hyprland event, the pointer
   // moving), so it is asked 12 times a second for a moment after that, and once a

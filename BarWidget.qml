@@ -20,6 +20,8 @@ BarWidget {
   readonly property string dotsId: "io.github.labrat-0.dot-matrice"
   readonly property string fadeId: "io.github.labrat-0.omafade"
   property bool popupOpen: false
+  // The shell's own summon/hide (and so a keybinding to open the panel) looks for `opened`.
+  readonly property bool opened: popupOpen
 
   // ------------------------------------------------------------ the wallpaper
   // The service, found through the shell (it may load after this widget, so
