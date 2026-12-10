@@ -183,7 +183,7 @@ Item {
   // has put the default pointer back, so it redraws in the new color.
   function syncCursor() { cursorProc.running = powered && dotCursor && cursorHelper !== "" }
   onDotCursorChanged: syncCursor()
-  onPoweredChanged: { syncCursor(); syncOpacity() }
+  onPoweredChanged: { syncCursor(); opacityRetries = 0; syncOpacity() }
   onCursorHexChanged: if (dotCursor) { cursorProc.running = false; cursorRestart.restart() }
   Timer { id: cursorRestart; interval: 500; repeat: false; onTriggered: root.syncCursor() }
   Process {
@@ -386,7 +386,9 @@ Item {
       root.readTitlebars()
       root.nativeTouched = false; root.nativeApplied = ""   // the config put its own values back
       root.readTheme()
-      root.opacityApplied = ({}); root.syncOpacity()       // and window opacity is set again
+      root.opacityRevision += 1
+      root.forgetOpacityLevels()
+      root.syncOpacity()
     }
   }
   property var focusRect: ({ x: 0, y: 0, w: 0, h: 0, monitor: -1 })
@@ -598,9 +600,24 @@ Item {
             // See-through means see-through: blur would smear the desktop into a solid look.
             propCall(addr, "no_blur", solid ? "unset" : "true")]
   }
-  property var opacityApplied: ({})    // window address -> level last set
+  // Keep every window that may still have an override. A null level means
+  // the last batch may have partially applied or a config reload intervened.
+  property var opacityApplied: ({})
+  property int opacityRevision: 0
   property bool opacityAgain: false
-  function syncOpacity() { if (opacityHere || Object.keys(opacityApplied).length) opacityTimer.restart() }
+  property int opacityRetries: 0
+  function forgetOpacityLevels(possiblyChanged) {
+    var unknown = {}
+    for (var addr in opacityApplied) unknown[addr] = null
+    if (possiblyChanged) {
+      for (var pendingAddr in possiblyChanged) unknown[pendingAddr] = null
+    }
+    opacityApplied = unknown
+  }
+  function syncOpacity() {
+    if (opacityHere || opacityProc.pending !== null || Object.keys(opacityApplied).length)
+      opacityTimer.restart()
+  }
   Timer { id: opacityTimer; interval: 150; onTriggered: windowsQuery.ask() }
   HyprQuery {
     id: windowsQuery
@@ -608,6 +625,9 @@ Item {
     limit: 262144
     onAnswered: function(list) {
       if (!Array.isArray(list)) return
+      // One eval at a time: while one runs, work out the next pass when it ends,
+      // from what it confirmed.
+      if (opacityProc.pending !== null) { root.opacityAgain = true; return }
       var lines = [], next = {}
       for (var i = 0; i < list.length; i++) {
         var c = list[i], addr = String(c && c.address || "")
@@ -618,23 +638,45 @@ Item {
         if (had !== want && (want < 100 || had !== undefined)) lines = lines.concat(root.levelLines(addr, want))
       }
       for (var a in next) if (next[a] >= 100) delete next[a]
-      root.opacityApplied = next
-      if (lines.length) root.runOpacity(["do"].concat(lines, ["end"]).join("\n"))
+      // Windows that closed leave the record without a command.
+      if (!lines.length) { root.opacityApplied = next; return }
+      root.runOpacity(["do"].concat(lines, ["end"]).join("\n"), next)
     }
   }
-  function runOpacity(script) {
-    if (opacityProc.running) { opacityAgain = true; return }
+  function runOpacity(script, after) {
+    opacityProc.pending = after
+    opacityProc.revision = opacityRevision
     opacityProc.command = ["/usr/bin/hyprctl", "eval", script]
     opacityProc.running = true
   }
   Process {
     id: opacityProc
+    property var pending: null           // the record this eval makes true once it succeeds
+    property int revision: 0
     clearEnvironment: true
     environment: root.helperEnv
-    onExited: if (root.opacityAgain) { root.opacityAgain = false; root.syncOpacity() }
+    onExited: function(code, status) {
+      if (code === 0 && status === 0) {
+        if (revision !== root.opacityRevision) {
+          root.forgetOpacityLevels(pending)
+          root.opacityAgain = true
+        } else {
+          root.opacityApplied = pending
+        }
+        root.opacityRetries = 0
+      } else {
+        root.forgetOpacityLevels(pending)
+        if (root.opacityRetries < 3) {
+          root.opacityRetries += 1
+          root.opacityAgain = true
+        }
+      }
+      pending = null
+      if (root.opacityAgain) { root.opacityAgain = false; root.syncOpacity() }
+    }
   }
-  onOpacityLevelChanged: syncOpacity()
-  onOpacityHereChanged: syncOpacity()
+  onOpacityLevelChanged: { opacityRetries = 0; syncOpacity() }
+  onOpacityHereChanged: { opacityRetries = 0; syncOpacity() }
   // Is OmaFade installed? Asked at start, half a minute later, and when the level changes.
   function checkOmafade() { if (!omafadeCheck.running) omafadeCheck.running = true }
   Process {
@@ -649,8 +691,11 @@ Item {
   // When the plugin stops (disabled, shell reloaded), put windows back to solid
   // and the border and top gap back to what the config says.
   Component.onDestruction: {
-    var lines = []
-    for (var a in opacityApplied) lines = lines.concat(levelLines(a, 100))
+    var lines = [], seen = {}, pending = opacityProc.pending || {}
+    if (opacityProc.running) opacityProc.signal(9)
+    for (var a in opacityApplied) seen[a] = true
+    for (var b in pending) seen[b] = true
+    for (var w in seen) lines = lines.concat(levelLines(w, 100))
     if (lines.length) Quickshell.execDetached(["/usr/bin/hyprctl", "eval", ["do"].concat(lines, ["end"]).join("\n")])
     if (nativeTouched) Quickshell.execDetached(["/usr/bin/hyprctl", "reload"])
   }
