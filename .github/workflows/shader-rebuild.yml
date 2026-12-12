@@ -1,0 +1,32 @@
+name: Shader rebuild
+
+on:
+  push:
+    branches: [review/shader-rebuild]
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    name: Rebuild both shaders at 29b1448
+    runs-on: ubuntu-latest
+    container: archlinux:base
+    timeout-minutes: 10
+    steps:
+      - name: Install Qt Shader Baker 6.12.1
+        run: |
+          printf '%s\n' 'Server = https://archive.archlinux.org/repos/2026/12/04/$repo/os/$arch' > /etc/pacman.d/mirrorlist
+          pacman -Syu --noconfirm git qt6-shadertools
+          test "$(/usr/lib/qt6/bin/qsb --version)" = 'qsb 6.12.1'
+      - name: Check out the marketplace review target
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 29b144886a7a0bbdf876f2e6a948769648183466
+          persist-credentials: false
+      - name: Compare both rebuilt shaders with the committed files
+        run: |
+          test "$(git rev-parse HEAD)" = 29b144886a7a0bbdf876f2e6a948769648183466
+          test -f shaders/aurora.frag.qsb
+          test -f shaders/dotfield.frag.qsb
+          bash tools/check-shader.sh
