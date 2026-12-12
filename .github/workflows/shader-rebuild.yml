@@ -17,7 +17,7 @@ jobs:
       - name: Install Qt Shader Baker 6.12.1
         run: |
           printf '%s\n' 'Server = https://archive.archlinux.org/repos/2026/12/04/$repo/os/$arch' > /etc/pacman.d/mirrorlist
-          pacman -Syu --noconfirm git qt6-shadertools
+          pacman -Syu --noconfirm diffutils git qt6-shadertools
           test "$(/usr/lib/qt6/bin/qsb --version)" = 'qsb 6.12.1'
       - name: Check out the marketplace review target
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
