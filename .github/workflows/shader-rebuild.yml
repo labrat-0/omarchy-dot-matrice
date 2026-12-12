@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - name: Compare both rebuilt shaders with the committed files
         run: |
-          test "$(git rev-parse HEAD)" = 29b144886a7a0bbdf876f2e6a948769648183466
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = 29b144886a7a0bbdf876f2e6a948769648183466
           test -f shaders/aurora.frag.qsb
           test -f shaders/dotfield.frag.qsb
           bash tools/check-shader.sh
